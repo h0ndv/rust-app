@@ -638,6 +638,15 @@ impl Repo {
             .map(|_| ())
     }
 
+    pub async fn local_path(&self, id: &str) -> Result<Option<String>, AppError> {
+        sqlx::query_scalar::<_, Option<String>>("SELECT local_path FROM files WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|e| AppError::Internal(format!("could not read the file path: {e}")))
+            .map(Option::flatten)
+    }
+
     pub async fn downloaded_paths(&self) -> Result<Vec<(String, String)>, AppError> {
         sqlx::query_as("SELECT id, local_path FROM files WHERE local_path IS NOT NULL")
             .fetch_all(&self.pool)

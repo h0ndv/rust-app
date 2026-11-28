@@ -44,6 +44,18 @@ pub trait MoodleSource: Send + Sync {
     async fn announcements(&self, course_id: i64) -> Result<Vec<MoodleAnnouncement>, AppError>;
     async fn grade_total(&self, course_id: i64) -> Result<Option<MoodleGradeTotal>, AppError>;
     async fn download(&self, url: &str, dest: &std::path::Path) -> Result<PathBuf, AppError>;
+
+    /// Optional progress channel. The default keeps the fake sources honest:
+    /// a source that cannot report bytes still downloads.
+    async fn download_with_progress(
+        &self,
+        url: &str,
+        dest: &std::path::Path,
+        on_progress: Arc<dyn Fn(u64, Option<u64>) + Send + Sync>,
+    ) -> Result<PathBuf, AppError> {
+        let _ = on_progress;
+        self.download(url, dest).await
+    }
 }
 
 #[async_trait]
@@ -142,6 +154,17 @@ impl MoodleSource for LiveSources {
 
     async fn download(&self, url: &str, dest: &std::path::Path) -> Result<PathBuf, AppError> {
         self.moodle.download_file(url, dest).await
+    }
+
+    async fn download_with_progress(
+        &self,
+        url: &str,
+        dest: &std::path::Path,
+        on_progress: Arc<dyn Fn(u64, Option<u64>) + Send + Sync>,
+    ) -> Result<PathBuf, AppError> {
+        self.moodle
+            .download_file_with_progress(url, dest, on_progress)
+            .await
     }
 }
 

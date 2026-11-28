@@ -2,11 +2,15 @@ pub mod rate_limit;
 
 pub use rate_limit::RateLimiter;
 
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use bytes::Bytes;
+use futures::{Stream, StreamExt};
 use reqwest::{Client, RequestBuilder, Response, StatusCode};
 use serde::Serialize;
+use tokio::io::AsyncWriteExt;
 use tokio::sync::Semaphore;
 
 use crate::error::AppError;
@@ -14,6 +18,7 @@ use crate::error::AppError;
 const TIMEOUT: Duration = Duration::from_secs(30);
 const BODY_TIMEOUT: Duration = Duration::from_secs(30);
 const BINARY_TIMEOUT: Duration = Duration::from_secs(180);
+const PROGRESS_STEP: u64 = 256 * 1024;
 const MAX_REDIRECTS: usize = 10;
 const MAX_IN_FLIGHT: usize = 4;
 
@@ -33,6 +38,84 @@ pub async fn read_bytes(response: Response) -> Result<Vec<u8>, AppError> {
         Ok(Err(error)) => Err(AppError::Network(error.to_string())),
         Err(_) => Err(AppError::Network("the download took too long".into())),
     }
+}
+
+/// Adapts a response into a chunk stream the copy helper can consume.
+pub fn response_chunks(response: Response) -> impl Stream<Item = Result<Bytes, AppError>> {
+    futures::stream::unfold(Some(response), |state| async move {
+        let mut response = state?;
+
+        match tokio::time::timeout(BODY_TIMEOUT, response.chunk()).await {
+            Ok(Ok(Some(chunk))) => Some((Ok(chunk), Some(response))),
+            Ok(Ok(None)) => None,
+            Ok(Err(error)) => Some((Err(AppError::Network(error.to_string())), None)),
+            Err(_) => Some((
+                Err(AppError::Network("the download took too long".into())),
+                None,
+            )),
+        }
+    })
+}
+
+/// Writes a chunked body to disk and reports progress every
+/// `PROGRESS_STEP` bytes plus once at the end. The caller owns the
+/// response so it can pick the total from `content_length`.
+pub async fn chunked_copy<S, E>(
+    stream: S,
+    dest: &Path,
+    total: Option<u64>,
+    on_progress: &(dyn Fn(u64, Option<u64>) + Send + Sync),
+) -> Result<u64, AppError>
+where
+    S: Stream<Item = Result<Bytes, E>>,
+    E: std::fmt::Display,
+{
+    if let Some(parent) = dest.parent().filter(|p| !p.as_os_str().is_empty()) {
+        tokio::fs::create_dir_all(parent)
+            .await
+            .map_err(|e| AppError::Internal(format!("could not create the folder: {e}")))?;
+    }
+
+    let file = tokio::fs::File::create(dest)
+        .await
+        .map_err(|e| AppError::Internal(format!("could not create {}: {e}", dest.display())))?;
+    let mut writer = tokio::io::BufWriter::new(file);
+    let mut source = std::pin::pin!(stream);
+    let mut received = 0u64;
+    let mut reported = 0u64;
+
+    loop {
+        let next = tokio::time::timeout(BODY_TIMEOUT, source.next())
+            .await
+            .map_err(|_| AppError::Network("the download took too long".into()))?;
+
+        let Some(chunk) = next else {
+            break;
+        };
+        let chunk = chunk.map_err(|e| AppError::Network(e.to_string()))?;
+
+        writer
+            .write_all(&chunk)
+            .await
+            .map_err(|e| AppError::Internal(format!("could not save {}: {e}", dest.display())))?;
+        received += chunk.len() as u64;
+
+        if received - reported >= PROGRESS_STEP {
+            reported = received;
+            on_progress(received, total);
+        }
+    }
+
+    writer
+        .flush()
+        .await
+        .map_err(|e| AppError::Internal(format!("could not save {}: {e}", dest.display())))?;
+
+    if received != reported {
+        on_progress(received, total);
+    }
+
+    Ok(received)
 }
 
 #[derive(Clone)]

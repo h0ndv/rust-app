@@ -243,6 +243,10 @@ _version: 2
   en: 'Downloading…'
 'resources.downloadFailed':
   en: 'The file could not be downloaded.'
+'resources.queued':
+  en: 'Queued'
+'resources.openFile':
+  en: 'Open file'
 'grades.title':
   en: 'Grades'
 'grades.subtitle':
@@ -315,6 +319,8 @@ _version: 2
   en: 'Sync interval (minutes)'
 'settings.downloadsDir':
   en: 'Downloads folder'
+'settings.openDownloadsFolder':
+  en: 'Open downloads folder'
 'settings.theme':
   en: 'Theme'
 'settings.themes.system':

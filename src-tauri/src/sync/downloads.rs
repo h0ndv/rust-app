@@ -84,7 +84,11 @@ impl Downloads {
                     fallback.clone()
                 });
 
-                let result = download_one(&repo, moodle.as_ref(), &folder, &file_id).await;
+                emit(&emitter, "download://started", &file_id);
+                let progress = progress_reporter(&emitter, &file_id);
+                let result =
+                    download_one(&repo, moodle.as_ref(), &folder, &file_id, progress).await;
+
                 match result {
                     Ok(path) => {
                         let _ = repo
@@ -118,13 +122,16 @@ async fn download_one(
     moodle: &dyn MoodleSource,
     folder: &Path,
     file_id: &str,
+    on_progress: Arc<dyn Fn(u64, Option<u64>) + Send + Sync>,
 ) -> Result<PathBuf, AppError> {
     let Some((url, name, _mimetype)) = repo.file_for_download(file_id).await? else {
         return Err(AppError::NotFound);
     };
 
     let dest = folder.join(safe_name(&name));
-    let path = moodle.download(&url, &dest).await?;
+    let path = moodle
+        .download_with_progress(&url, &dest, on_progress)
+        .await?;
 
     let size = tokio::fs::metadata(&path)
         .await
@@ -146,4 +153,26 @@ fn emit(emitter: &Option<crate::sync::EventEmitter>, event: &str, payload: &str)
     if let Some(emitter) = emitter {
         emitter(event, serde_json::json!(payload));
     }
+}
+
+fn progress_reporter(
+    emitter: &Option<crate::sync::EventEmitter>,
+    file_id: &str,
+) -> Arc<dyn Fn(u64, Option<u64>) + Send + Sync> {
+    let emitter = emitter.clone();
+    let file_id = file_id.to_string();
+
+    Arc::new(move |received, total| {
+        if let Some(emitter) = &emitter {
+            let payload = contracts::DownloadProgress {
+                file_id: file_id.clone(),
+                received,
+                total,
+            };
+            emitter(
+                "download://progress",
+                serde_json::to_value(payload).unwrap_or(serde_json::Value::Null),
+            );
+        }
+    })
 }

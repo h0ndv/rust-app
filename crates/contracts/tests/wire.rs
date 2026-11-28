@@ -58,6 +58,29 @@ fn multiword_error_kinds_keep_their_snake_case() {
 }
 
 #[test]
+fn download_progress_is_camel_case() {
+    let value = serde_json::to_value(DownloadProgress {
+        file_id: "f1".into(),
+        received: 1024,
+        total: Some(4096),
+    })
+    .unwrap();
+
+    assert_eq!(
+        value,
+        serde_json::json!({"fileId": "f1", "received": 1024, "total": 4096})
+    );
+}
+
+#[test]
+fn download_progress_tolerates_a_missing_total() {
+    let progress: DownloadProgress =
+        serde_json::from_value(serde_json::json!({"fileId": "f1", "received": 10})).unwrap();
+
+    assert_eq!(progress.total, None);
+}
+
+#[test]
 fn course_detail_ignores_fields_the_interface_does_not_read() {
     let value = serde_json::json!({
         "group": { "id": "g1", "code": "IGR-1", "name": "Ingeniería", "sections": [] },

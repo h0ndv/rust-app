@@ -9,7 +9,9 @@ use contracts::ResourceDto;
 use dioxus::prelude::*;
 use rust_app_ui::api::Api;
 use rust_app_ui::components::ToastKind;
-use rust_app_ui::features::resources::{ResourcesView, download_file};
+use rust_app_ui::features::resources::{
+    DownloadState, ResourcesView, download_file, open_downloaded_file,
+};
 use rust_app_ui::i18n::{Language, t};
 use serde_json::{Value, json};
 
@@ -28,13 +30,14 @@ fn file(id: &str, course: Option<&str>) -> ResourceDto {
 #[component]
 fn ResourcesHarness(
     resources: Vec<ResourceDto>,
-    #[props(default)] busy: Option<String>,
+    #[props(default)] states: Vec<(String, DownloadState)>,
 ) -> Element {
     rsx! {
         ResourcesView {
             resources,
-            busy,
+            states,
             on_open: |_| {},
+            on_open_file: |_| {},
             on_download: |_| {},
         }
     }
@@ -42,15 +45,15 @@ fn ResourcesHarness(
 
 fn render(resources: Vec<ResourceDto>) -> String {
     dioxus_ssr::render_element(rsx! {
-        ResourcesHarness { resources, busy: None }
+        ResourcesHarness { resources }
     })
 }
 
-fn render_busy(resources: Vec<ResourceDto>, busy: Option<&str>) -> String {
-    let busy = busy.map(str::to_string);
+fn render_state(resources: Vec<ResourceDto>, id: &str, state: DownloadState) -> String {
+    let states = vec![(id.to_string(), state)];
 
     dioxus_ssr::render_element(rsx! {
-        ResourcesHarness { resources, busy }
+        ResourcesHarness { resources, states }
     })
 }
 
@@ -141,20 +144,82 @@ fn every_row_offers_open() {
 }
 
 #[test]
-fn the_busy_row_disables_download_and_shows_progress_copy() {
+fn a_downloading_row_shows_the_percentage_and_a_bar() {
     let html = common::with_locale(Language::En, || {
-        render_busy(
+        render_state(
             vec![
                 file("busy", Some("Course A")),
                 file("idle", Some("Course A")),
             ],
-            Some("busy"),
+            "busy",
+            DownloadState::Downloading {
+                received: 512,
+                total: Some(2048),
+            },
         )
     });
 
-    assert_eq!(html.matches("disabled=true").count(), 1, "html was {html}");
-    assert!(html.contains("Downloading…"), "html was {html}");
+    assert!(html.contains("25%"), "html was {html}");
+    assert!(html.contains("progressbar"), "html was {html}");
+    assert!(html.contains("width: 25%"), "html was {html}");
     assert_eq!(html.matches(">Download<").count(), 1, "html was {html}");
+}
+
+#[test]
+fn an_unknown_total_keeps_the_download_indeterminate() {
+    let html = common::with_locale(Language::En, || {
+        render_state(
+            vec![file("busy", Some("Course A"))],
+            "busy",
+            DownloadState::Downloading {
+                received: 10,
+                total: None,
+            },
+        )
+    });
+
+    assert!(html.contains("Downloading…"), "html was {html}");
+    assert!(!html.contains("1%"), "html was {html}");
+    assert!(html.contains("progressbar"), "html was {html}");
+}
+
+#[test]
+fn a_queued_row_waits_without_offering_another_download() {
+    let html = common::with_locale(Language::En, || {
+        render_state(
+            vec![file("queued", Some("Course A"))],
+            "queued",
+            DownloadState::Queued,
+        )
+    });
+
+    assert!(html.contains("Queued"), "html was {html}");
+    assert_eq!(html.matches(">Download<").count(), 0, "html was {html}");
+}
+
+#[test]
+fn a_failed_download_offers_retry() {
+    let html = common::with_locale(Language::En, || {
+        render_state(
+            vec![file("broken", Some("Course A"))],
+            "broken",
+            DownloadState::Failed,
+        )
+    });
+
+    assert!(html.contains(">Retry<"), "html was {html}");
+    assert_eq!(html.matches(">Download<").count(), 0, "html was {html}");
+}
+
+#[test]
+fn a_downloaded_row_offers_opening_the_local_file() {
+    let mut saved = file("saved", Some("Course A"));
+    saved.downloaded = true;
+
+    let html = common::with_locale(Language::En, || render(vec![saved]));
+
+    assert!(html.contains(">Open file<"), "html was {html}");
+    assert!(html.contains(">Downloaded<"), "html was {html}");
 }
 
 #[test]
@@ -210,5 +275,34 @@ async fn a_failed_download_shows_a_localized_toast() {
     let items = toasts.items();
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].title, t("errors.network"));
+    assert_eq!(items[0].kind, ToastKind::Error);
+}
+
+#[tokio::test]
+async fn opening_a_downloaded_file_sends_the_file_id() {
+    let fake = FakeTransport::ok(Value::Null);
+    let api = Api::new(Rc::new(fake.clone()));
+    let toasts = FakeToasts::default();
+
+    open_downloaded_file(&api, &toasts, "file-7").await;
+
+    assert_eq!(fake.last_command(), "open_downloaded");
+    assert_eq!(fake.last_args(), json!({ "fileId": "file-7" }));
+    assert!(toasts.items().is_empty());
+}
+
+#[tokio::test]
+async fn a_file_removed_by_hand_shows_a_localized_toast() {
+    let fake = FakeTransport::err(json!({
+        "kind": "not_found", "message": "gone"
+    }));
+    let api = Api::new(Rc::new(fake));
+    let toasts = FakeToasts::default();
+
+    open_downloaded_file(&api, &toasts, "file-7").await;
+
+    let items = toasts.items();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].title, t("errors.not_found"));
     assert_eq!(items[0].kind, ToastKind::Error);
 }

@@ -23,16 +23,6 @@ cargo tauri dev
 The script compiles the Tailwind CSS, starts the watcher and serves the Dioxus interface
 inside the Tauri window. To work on the interface alone, run `dx serve`.
 
-## Test it
-
-```powershell
-cargo test -p rust-app-ui
-cargo test -p rust-app-contracts
-cd src-tauri; cargo test
-```
-
-191 interface tests, 6 contract tests and 105 backend tests.
-
 ## Build it
 
 ```powershell

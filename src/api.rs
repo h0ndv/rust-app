@@ -152,6 +152,14 @@ impl Api {
         self.call("download_file", json!({ "fileId": file_id }))
     }
 
+    pub fn open_downloaded(&self, file_id: &str) -> impl Future<Output = Result<(), UiError>> {
+        self.call("open_downloaded", json!({ "fileId": file_id }))
+    }
+
+    pub fn open_downloads_folder(&self) -> impl Future<Output = Result<(), UiError>> {
+        self.call("open_downloads_folder", json!({}))
+    }
+
     pub fn clear_data(&self) -> impl Future<Output = Result<u64, UiError>> {
         self.call("clear_data", json!({}))
     }

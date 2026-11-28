@@ -38,9 +38,9 @@ Stop `tauri dev` before running `cargo test`: both write to the same target dire
 | `dx build --release`                                           | Optimised WebAssembly bundle                 |
 | `dx bundle --release`                                          | Bundle copied to `dist/public`               |
 | `cargo tauri build`                                            | Installers under `target/release/bundle`     |
-| `cargo test -p rust-app-ui`                                   | 191 interface tests                          |
-| `cd src-tauri; cargo test`                                    | 105 backend tests                            |
-| `cargo test -p rust-app-contracts`                            | 6 wire-format tests                          |
+| `cargo test -p rust-app-ui`                                   | 200 interface tests                          |
+| `cd src-tauri; cargo test`                                    | 113 backend tests                            |
+| `cargo test -p rust-app-contracts`                            | 8 wire-format tests                          |
 | `cargo test -p rust-app-ui --test e2e -- --ignored`           | Windows WebDriver smoke (needs tooling)      |
 | `wasm-pack test --headless --chrome --test wasm_smoke --features web` | Browser smoke for the Dioxus runtime |
 | `cargo fmt --all --check`                                      | Rust formatting, the workspace               |
@@ -87,7 +87,7 @@ All green. A failing test you did not cause still gets reported by name.
   `TauriTransport` only compiles for `wasm32`.
 - `crates/contracts/tests/wire.rs` pins the JSON shape shared by both sides.
 
-Current totals: 191 interface tests, 105 backend tests and 6 contract tests.
+Current totals: 200 interface tests, 113 backend tests and 8 contract tests.
 
 ## 7. Conventions
 
@@ -145,6 +145,11 @@ the onboarding with per-source connection, cached startup with a reconnect banne
 Novedades with acknowledgment and all task statuses, the ten data screens in Dioxus, the
 English/Spanish interface and the persisted settings.
 
+**Downloads:** the queue reports `download://started`, `download://progress` (bytes every
+256 KiB plus a final event), `download://finished` and `download://error`; the screen shows
+a percentage bar, offers Retry after a failure, opens the local file with the default
+application and opens the downloads folder from Settings.
+
 **Missing:** the manual checklist in §11 on a clean machine. The automated layer passes,
 including the wasm smoke; only the WebDriver e2e still needs its drivers.
 
@@ -161,14 +166,15 @@ do not mark one as passed from a machine that already has the app profile.
 
 ### 11.1 Automated layer
 
-Checked on 2026-11-25 on the development machine:
+Checked on 2026-11-28 on the development machine; the smoke rows keep their
+2026-11-25 result because the smoke harness itself did not change:
 
 | Check                    | Command                                                                  | Result                    |
 | ------------------------ | ------------------------------------------------------------------------ | ------------------------- |
 | Formatting               | `cargo fmt --all --check`                                                | pass                      |
-| Interface                | `cargo test -p rust-app-ui`                                              | 191 passed, 1 ignored     |
-| Backend                  | `cargo test -p rust-app`                                                 | 105 passed                |
-| Contracts                | `cargo test -p rust-app-contracts`                                       | 6 passed                  |
+| Interface                | `cargo test -p rust-app-ui`                                              | 200 passed, 1 ignored     |
+| Backend                  | `cargo test -p rust-app`                                                 | 113 passed                |
+| Contracts                | `cargo test -p rust-app-contracts`                                       | 8 passed                  |
 | Lints                    | `cargo clippy --workspace --all-targets`                                 | pass, no warnings         |
 | Wasm build               | `cargo check -p rust-app-ui --target wasm32-unknown-unknown --features web` | pass                   |
 | Wasm tests build         | `cargo build --tests --test wasm_smoke --target wasm32-unknown-unknown --features web` | pass |

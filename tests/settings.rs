@@ -16,7 +16,7 @@ use rust_app_ui::components::ToastStore;
 use rust_app_ui::error::UiError;
 use rust_app_ui::features::settings::{
     SettingsForm, SettingsScreen, SettingsStatus, SettingsView, clear_downloaded_files,
-    clear_local_data, confirm_clear, export_local_data, save_settings,
+    clear_local_data, confirm_clear, export_local_data, open_downloads_folder, save_settings,
 };
 use rust_app_ui::i18n::Language;
 use rust_app_ui::state::{AppContext, SyncView};
@@ -55,6 +55,7 @@ fn ViewHarness(form: SettingsForm, #[props(default)] status: Option<SettingsStat
             on_export: |_| {},
             on_clear: |_| {},
             on_clear_downloads: |_| {},
+            on_open_folder: |_| {},
             on_language: |_| {},
         }
     }
@@ -530,4 +531,41 @@ async fn a_rejected_clear_downloads_reports_failure() {
 #[test]
 fn destructive_actions_stay_unconfirmed_outside_the_webview() {
     assert!(!confirm_clear("Local data will be deleted. Continue?"));
+}
+
+#[test]
+fn the_view_offers_the_downloads_folder_action() {
+    let html = common::with_locale(Language::En, || render_view(form(), None));
+
+    assert!(html.contains("Open downloads folder"), "html was {html}");
+}
+
+#[tokio::test]
+async fn opening_the_downloads_folder_sends_the_command() {
+    let fake = FakeTransport::ok(Value::Null);
+    let api = Api::new(Rc::new(fake.clone()));
+    let toasts = common::FakeToasts::default();
+
+    let opened = open_downloads_folder(&api, &toasts).await;
+
+    assert!(opened);
+    assert_eq!(fake.last_command(), "open_downloads_folder");
+    assert!(toasts.items().is_empty());
+}
+
+#[tokio::test]
+async fn a_folder_that_cannot_open_shows_a_localized_toast() {
+    let fake = FakeTransport::err(json!({
+        "kind": "internal",
+        "message": "denied"
+    }));
+    let api = Api::new(Rc::new(fake));
+    let toasts = common::FakeToasts::default();
+
+    let opened = open_downloads_folder(&api, &toasts).await;
+
+    assert!(!opened);
+    let items = toasts.items();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].title, rust_app_ui::i18n::t("errors.internal"));
 }

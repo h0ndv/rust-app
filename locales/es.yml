@@ -243,6 +243,10 @@ _version: 2
   es: 'Descargando…'
 'resources.downloadFailed':
   es: 'No se pudo descargar el archivo.'
+'resources.queued':
+  es: 'En cola'
+'resources.openFile':
+  es: 'Abrir archivo'
 'grades.title':
   es: 'Notas'
 'grades.subtitle':
@@ -315,6 +319,8 @@ _version: 2
   es: 'Intervalo de sincronización (minutos)'
 'settings.downloadsDir':
   es: 'Carpeta de descargas'
+'settings.openDownloadsFolder':
+  es: 'Abrir carpeta de descargas'
 'settings.theme':
   es: 'Tema'
 'settings.themes.system':

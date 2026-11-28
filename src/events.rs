@@ -156,7 +156,7 @@ mod imp {
 
 pub use imp::Listener;
 
-use contracts::{SessionState, SyncRun, SyncStatus};
+use contracts::{DownloadProgress, SessionState, SyncRun, SyncStatus};
 
 pub fn on_sync_progress(handler: impl FnMut(SyncStatus) + 'static) -> Listener {
     Listener::new("sync://progress", handler)
@@ -178,6 +178,16 @@ pub fn on_download_finished(handler: impl FnMut(String) + 'static) -> Listener {
 /// Payload is the `file_id` of the download that failed.
 pub fn on_download_error(handler: impl FnMut(String) + 'static) -> Listener {
     Listener::new("download://error", handler)
+}
+
+/// Payload is the `file_id` the worker picked up from the queue.
+pub fn on_download_started(handler: impl FnMut(String) + 'static) -> Listener {
+    Listener::new("download://started", handler)
+}
+
+/// Payload carries how many bytes landed and the announced total, if any.
+pub fn on_download_progress(handler: impl FnMut(DownloadProgress) + 'static) -> Listener {
+    Listener::new("download://progress", handler)
 }
 
 #[cfg(test)]

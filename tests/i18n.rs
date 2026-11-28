@@ -56,7 +56,7 @@ fn both_catalogs_have_the_same_keys() {
     let spanish = keys("locales/es.yml");
 
     assert_eq!(english, spanish);
-    assert_eq!(english.len(), 207, "the catalogs carry 207 leaves");
+    assert_eq!(english.len(), 210, "the catalogs carry 210 leaves");
 }
 
 #[test]

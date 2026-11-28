@@ -4,7 +4,7 @@ use contracts::SettingsDto;
 use dioxus::prelude::*;
 
 use crate::api::Api;
-use crate::components::{ErrorNote, LanguageSelect, Loading, Screen};
+use crate::components::{ErrorNote, LanguageSelect, Loading, Screen, Toast, ToastKind, ToastSink};
 use crate::i18n::{Language, resolve_language, t, tn};
 use crate::notifications::ensure_notification_permission;
 use crate::state::{spawn_future, use_app};
@@ -150,6 +150,18 @@ pub async fn clear_downloaded_files(api: &Api) -> SettingsStatus {
     }
 }
 
+/// Opens the configured downloads folder in Explorer. The backend falls back
+/// to the default folder when the setting is empty.
+pub async fn open_downloads_folder(api: &Api, toasts: &dyn ToastSink) -> bool {
+    match api.open_downloads_folder().await {
+        Ok(()) => true,
+        Err(error) => {
+            toasts.push(Toast::new(ToastKind::Error, t(error.key())));
+            false
+        }
+    }
+}
+
 /// The webview asks before a destructive command. Native builds only run tests,
 /// which never confirm.
 pub fn confirm_clear(message: &str) -> bool {
@@ -176,6 +188,7 @@ pub fn SettingsView(
     on_export: EventHandler<()>,
     on_clear: EventHandler<()>,
     on_clear_downloads: EventHandler<()>,
+    on_open_folder: EventHandler<()>,
     on_language: EventHandler<Language>,
 ) -> Element {
     let interval_form = form.clone();
@@ -227,6 +240,15 @@ pub fn SettingsView(
                         next.downloads_dir = event.value();
                         on_change.call(next);
                     },
+                }
+            }
+
+            div { class: "flex flex-wrap gap-2",
+                button {
+                    r#type: "button",
+                    class: "rounded-md border border-border px-3 py-1 text-xs",
+                    onclick: move |_| on_open_folder.call(()),
+                    "{t(\"settings.openDownloadsFolder\")}"
                 }
             }
 
@@ -408,6 +430,18 @@ pub fn SettingsScreen() -> Element {
         }
     };
 
+    let on_open_folder = {
+        let api = app.api.clone();
+        let toasts = app.toasts.clone();
+        move |_| {
+            let api = api.clone();
+            let toasts = toasts.clone();
+            spawn_future(async move {
+                open_downloads_folder(&api, &toasts).await;
+            });
+        }
+    };
+
     let current = form();
     let subtitle = current.as_ref().map(|_| t("settings.subtitle"));
 
@@ -421,6 +455,7 @@ pub fn SettingsScreen() -> Element {
                 on_export,
                 on_clear,
                 on_clear_downloads,
+                on_open_folder,
                 on_language,
             }
         },

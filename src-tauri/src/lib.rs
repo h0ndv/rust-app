@@ -34,6 +34,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let main_config = app
                 .config()
@@ -118,6 +119,8 @@ pub fn run() {
             commands::set_window_theme,
             commands::open_in_app,
             commands::download_file,
+            commands::open_downloaded,
+            commands::open_downloads_folder,
             commands::notification_permission,
             commands::request_notification_permission,
             commands::send_notification,

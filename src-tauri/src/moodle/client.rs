@@ -219,17 +219,26 @@ impl MoodleClient {
     }
 
     pub async fn download_file(&self, url: &str, dest: &Path) -> Result<PathBuf, AppError> {
-        let response = self.get_url(url).await?;
-        let bytes = crate::http::read_bytes(response).await?;
-
-        if let Some(parent) = dest.parent().filter(|p| !p.as_os_str().is_empty()) {
-            tokio::fs::create_dir_all(parent)
-                .await
-                .map_err(|e| AppError::Internal(format!("could not create the folder: {e}")))?;
-        }
-        tokio::fs::write(dest, &bytes)
+        self.download_file_with_progress(url, dest, Arc::new(|_, _| {}))
             .await
-            .map_err(|e| AppError::Internal(format!("could not save {}: {e}", dest.display())))?;
+    }
+
+    pub async fn download_file_with_progress(
+        &self,
+        url: &str,
+        dest: &Path,
+        on_progress: Arc<dyn Fn(u64, Option<u64>) + Send + Sync>,
+    ) -> Result<PathBuf, AppError> {
+        let response = self.get_url(url).await?;
+        let total = response.content_length();
+
+        crate::http::chunked_copy(
+            crate::http::response_chunks(response),
+            dest,
+            total,
+            on_progress.as_ref(),
+        )
+        .await?;
 
         Ok(dest.to_path_buf())
     }
