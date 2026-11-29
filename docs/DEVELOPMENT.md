@@ -38,8 +38,8 @@ Stop `tauri dev` before running `cargo test`: both write to the same target dire
 | `dx build --release`                                           | Optimised WebAssembly bundle                 |
 | `dx bundle --release`                                          | Bundle copied to `dist/public`               |
 | `cargo tauri build`                                            | Installers under `target/release/bundle`     |
-| `cargo test -p rust-app-ui`                                   | 222 interface tests                          |
-| `cd src-tauri; cargo test`                                    | 140 backend tests                            |
+| `cargo test -p rust-app-ui`                                   | 225 interface tests                          |
+| `cd src-tauri; cargo test`                                    | 146 backend tests                            |
 | `cargo test -p rust-app-contracts`                            | 9 wire-format tests                          |
 | `cargo test -p rust-app-ui --test e2e -- --ignored`           | Windows WebDriver smoke (needs tooling)      |
 | `wasm-pack test --headless --chrome --test wasm_smoke --features web` | Browser smoke for the Dioxus runtime |
@@ -87,7 +87,7 @@ All green. A failing test you did not cause still gets reported by name.
   `TauriTransport` only compiles for `wasm32`.
 - `crates/contracts/tests/wire.rs` pins the JSON shape shared by both sides.
 
-Current totals: 222 interface tests, 140 backend tests and 9 contract tests.
+Current totals: 225 interface tests, 146 backend tests and 9 contract tests.
 
 Fixtures are real pages from the account, so they are committed **scrubbed**:
 `src-tauri/tests/fixtures_privacy.rs` fails when a capture keeps a `sesskey`, an internal
@@ -195,6 +195,10 @@ from `components/primitives.rs`, so focus rings and states come from one place. 
 leads to `#main-content`, a screen change moves the focus there, the grades tables carry a
 name and scoped headers, and the filter groups are labelled.
 
+**Calendar:** `src-tauri/src/calendar.rs` writes the weekly classes as floating recurring
+events and the pending due dates as UTC events, escaped and folded to 75 octets. Settings
+exports `rust-app-calendar-<stamp>.ics` into the downloads folder.
+
 **Missing:** the manual checklist in §11 on a clean machine. The automated layer passes,
 including the wasm smoke; only the WebDriver e2e still needs its drivers.
 
@@ -217,8 +221,8 @@ Checked on 2026-11-28 on the development machine; the smoke rows keep their
 | Check                    | Command                                                                  | Result                    |
 | ------------------------ | ------------------------------------------------------------------------ | ------------------------- |
 | Formatting               | `cargo fmt --all --check`                                                | pass                      |
-| Interface                | `cargo test -p rust-app-ui`                                              | 222 passed, 1 ignored     |
-| Backend                  | `cargo test -p rust-app`                                                 | 140 passed                |
+| Interface                | `cargo test -p rust-app-ui`                                              | 225 passed, 1 ignored     |
+| Backend                  | `cargo test -p rust-app`                                                 | 146 passed                |
 | Contracts                | `cargo test -p rust-app-contracts`                                       | 9 passed                  |
 | Lints                    | `cargo clippy --workspace --all-targets`                                 | pass, no warnings         |
 | Wasm build               | `cargo check -p rust-app-ui --target wasm32-unknown-unknown --features web` | pass                   |

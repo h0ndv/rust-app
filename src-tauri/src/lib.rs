@@ -1,5 +1,6 @@
 pub mod auth;
 pub mod banner;
+pub mod calendar;
 pub mod capture;
 pub mod commands;
 pub mod db;
@@ -143,6 +144,7 @@ pub fn run() {
             commands::request_notification_permission,
             commands::send_notification,
             commands::export_data,
+            commands::export_calendar,
             commands::clear_downloads,
             commands::recovery_notice,
             commands::clear_data

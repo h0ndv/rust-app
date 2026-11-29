@@ -16,7 +16,8 @@ use rust_app_ui::components::ToastStore;
 use rust_app_ui::error::UiError;
 use rust_app_ui::features::settings::{
     SettingsForm, SettingsScreen, SettingsStatus, SettingsView, clear_downloaded_files,
-    clear_local_data, confirm_clear, export_local_data, open_downloads_folder, save_settings,
+    clear_local_data, confirm_clear, export_calendar, export_local_data, open_downloads_folder,
+    save_settings,
 };
 use rust_app_ui::i18n::Language;
 use rust_app_ui::state::{AppContext, SyncView};
@@ -53,6 +54,7 @@ fn ViewHarness(form: SettingsForm, #[props(default)] status: Option<SettingsStat
             on_change: |_| {},
             on_save: |_| {},
             on_export: |_| {},
+            on_export_calendar: |_| {},
             on_clear: |_| {},
             on_clear_downloads: |_| {},
             on_open_folder: |_| {},
@@ -202,6 +204,14 @@ fn every_status_maps_to_its_catalog_key() {
     assert_eq!(
         SettingsStatus::Exported("path".into()).key(),
         "settings.exported"
+    );
+    assert_eq!(
+        SettingsStatus::CalendarFailed.key(),
+        "settings.calendarFailed"
+    );
+    assert_eq!(
+        SettingsStatus::CalendarExported("path".into()).key(),
+        "settings.calendarExported"
     );
 }
 
@@ -538,6 +548,43 @@ fn the_view_offers_the_downloads_folder_action() {
     let html = common::with_locale(Language::En, || render_view(form(), None));
 
     assert!(html.contains("Open downloads folder"), "html was {html}");
+}
+
+#[test]
+fn the_view_offers_the_calendar_export() {
+    let html = common::with_locale(Language::En, || render_view(form(), None));
+
+    assert!(html.contains("Calendar"), "html was {html}");
+    assert!(html.contains("Export calendar"), "html was {html}");
+    assert!(
+        html.contains("Outlook or Google Calendar"),
+        "html was {html}"
+    );
+}
+
+#[tokio::test]
+async fn exporting_the_calendar_reports_the_path() {
+    let fake = FakeTransport::ok(json!("C:\\x\\rust-app-calendar-1.ics"));
+    let api = Api::new(Rc::new(fake.clone()));
+
+    let status = export_calendar(&api).await;
+
+    assert_eq!(
+        status,
+        SettingsStatus::CalendarExported("C:\\x\\rust-app-calendar-1.ics".into())
+    );
+    assert_eq!(fake.last_command(), "export_calendar");
+}
+
+#[tokio::test]
+async fn a_rejected_calendar_export_reports_failure() {
+    let fake = FakeTransport::err(json!({
+        "kind": "internal",
+        "message": "no disk"
+    }));
+    let api = Api::new(Rc::new(fake));
+
+    assert_eq!(export_calendar(&api).await, SettingsStatus::CalendarFailed);
 }
 
 #[tokio::test]

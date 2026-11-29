@@ -379,6 +379,16 @@ _version: 2
   es: 'Exportación guardada en %{path}'
 'settings.exportFailed':
   es: 'No se pudieron exportar los datos.'
+'settings.calendarTitle':
+  es: 'Calendario'
+'settings.calendarBody':
+  es: 'Escribe el horario semanal y las entregas pendientes como ICS para Outlook o Google Calendar.'
+'settings.calendarButton':
+  es: 'Exportar calendario'
+'settings.calendarExported':
+  es: 'Calendario guardado en %{path}'
+'settings.calendarFailed':
+  es: 'No se pudo escribir el calendario.'
 'settings.clearTitle':
   es: 'Datos locales'
 'settings.clearBody':

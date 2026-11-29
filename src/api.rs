@@ -172,6 +172,10 @@ impl Api {
         self.call("export_data", json!({}))
     }
 
+    pub fn export_calendar(&self) -> impl Future<Output = Result<String, UiError>> {
+        self.call("export_calendar", json!({}))
+    }
+
     pub fn clear_downloads(&self) -> impl Future<Output = Result<u64, UiError>> {
         self.call("clear_downloads", json!({}))
     }

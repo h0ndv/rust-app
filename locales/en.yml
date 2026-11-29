@@ -379,6 +379,16 @@ _version: 2
   en: 'Export saved to %{path}'
 'settings.exportFailed':
   en: 'Could not export the data.'
+'settings.calendarTitle':
+  en: 'Calendar'
+'settings.calendarBody':
+  en: 'Writes the weekly schedule and the pending due dates as an ICS file for Outlook or Google Calendar.'
+'settings.calendarButton':
+  en: 'Export calendar'
+'settings.calendarExported':
+  en: 'Calendar saved to %{path}'
+'settings.calendarFailed':
+  en: 'Could not write the calendar.'
 'settings.clearTitle':
   en: 'Local data'
 'settings.clearBody':

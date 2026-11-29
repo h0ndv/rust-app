@@ -701,6 +701,19 @@ pub async fn recent_searches(state: State<'_, AppState>) -> Cmd<Vec<String>> {
 }
 
 #[tauri::command]
+pub async fn export_calendar(state: State<'_, AppState>) -> Cmd<String> {
+    let tasks = load_tasks(&state).await?;
+    let schedule = load_schedule(&state).await?;
+    let folder = state.repo.downloads_dir(&state.downloads_fallback).await?;
+
+    let ics =
+        crate::calendar::calendar_ics(&tasks, &schedule, Local::now().date_naive(), Utc::now());
+    let path = crate::calendar::write_calendar(&folder, &ics).await?;
+
+    Ok(path.display().to_string())
+}
+
+#[tauri::command]
 pub async fn get_settings(state: State<'_, AppState>) -> Cmd<SettingsDto> {
     let rows: Vec<(String, String)> = sqlx::query_as("SELECT key, value FROM settings")
         .fetch_all(&state.pool)

@@ -68,7 +68,9 @@ pub enum SettingsStatus {
     Cleared(u64),
     DownloadsCleared(u64),
     Exported(String),
+    CalendarExported(String),
     ExportFailed,
+    CalendarFailed,
     ClearDownloadsFailed,
 }
 
@@ -80,10 +82,12 @@ impl SettingsStatus {
             Self::ClearFailed => "settings.clearFailed",
             Self::NotificationsDenied => "settings.notificationsDenied",
             Self::ExportFailed => "settings.exportFailed",
+            Self::CalendarFailed => "settings.calendarFailed",
             Self::ClearDownloadsFailed => "settings.clearDownloadsFailed",
             Self::Cleared(_) => "settings.cleared",
             Self::DownloadsCleared(_) => "settings.downloadsCleared",
             Self::Exported(_) => "settings.exported",
+            Self::CalendarExported(_) => "settings.calendarExported",
         }
     }
 
@@ -92,6 +96,7 @@ impl SettingsStatus {
             Self::Cleared(count) => tn("settings.cleared", count_i64(*count)),
             Self::DownloadsCleared(count) => tn("settings.downloadsCleared", count_i64(*count)),
             Self::Exported(path) => t("settings.exported").replace("%{path}", path),
+            Self::CalendarExported(path) => t("settings.calendarExported").replace("%{path}", path),
             _ => t(self.key()),
         }
     }
@@ -136,6 +141,15 @@ pub async fn export_local_data(api: &Api) -> SettingsStatus {
     match api.export_data().await {
         Ok(path) => SettingsStatus::Exported(path),
         Err(_) => SettingsStatus::ExportFailed,
+    }
+}
+
+/// Writes the weekly schedule and the pending due dates as an ICS file the user
+/// can import into Outlook or Google Calendar.
+pub async fn export_calendar(api: &Api) -> SettingsStatus {
+    match api.export_calendar().await {
+        Ok(path) => SettingsStatus::CalendarExported(path),
+        Err(_) => SettingsStatus::CalendarFailed,
     }
 }
 
@@ -189,6 +203,7 @@ pub fn SettingsView(
     on_change: EventHandler<SettingsForm>,
     on_save: EventHandler<()>,
     on_export: EventHandler<()>,
+    on_export_calendar: EventHandler<()>,
     on_clear: EventHandler<()>,
     on_clear_downloads: EventHandler<()>,
     on_open_folder: EventHandler<()>,
@@ -301,6 +316,18 @@ pub fn SettingsView(
                 }
             }
 
+            section { class: "mt-4 flex flex-col gap-2 rounded-lg border border-border p-4",
+                h3 { class: "text-sm font-semibold", "{t(\"settings.calendarTitle\")}" }
+                p { class: "text-xs text-muted-foreground", "{t(\"settings.calendarBody\")}" }
+                Button {
+                    size: ButtonSize::Sm,
+                    variant: ButtonVariant::Outline,
+                    class: "self-start",
+                    onclick: move |_| on_export_calendar.call(()),
+                    "{t(\"settings.calendarButton\")}"
+                }
+            }
+
             section { class: "mt-4 flex flex-col gap-2 rounded-lg border border-destructive/40 p-4",
                 h3 { class: "text-sm font-semibold", "{t(\"settings.clearTitle\")}" }
                 p { class: "text-xs text-muted-foreground", "{t(\"settings.clearBody\")}" }
@@ -387,6 +414,16 @@ pub fn SettingsScreen() -> Element {
         }
     };
 
+    let on_export_calendar = {
+        let api = app.api.clone();
+        move |_| {
+            let api = api.clone();
+            spawn_future(async move {
+                status.set(Some(export_calendar(&api).await));
+            });
+        }
+    };
+
     let on_clear = {
         let api = app.api.clone();
         let mut data_version = app.data_version;
@@ -450,6 +487,7 @@ pub fn SettingsScreen() -> Element {
                 on_change,
                 on_save,
                 on_export,
+                on_export_calendar,
                 on_clear,
                 on_clear_downloads,
                 on_open_folder,
