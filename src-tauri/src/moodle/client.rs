@@ -17,6 +17,10 @@ use crate::moodle::parser;
 
 pub const BASE_URL: &str = "https://aulasvirtuales.santotomas.cl";
 
+/// A student attachment over this size is almost never a handout, and the
+/// download is aborted while it streams instead of after it lands.
+const MAX_DOWNLOAD_BYTES: u64 = 100 * 1024 * 1024;
+
 /// Moodle client. Read only: it never submits, edits or deletes.
 pub struct MoodleClient {
     http: HttpClient,
@@ -236,6 +240,7 @@ impl MoodleClient {
             crate::http::response_chunks(response),
             dest,
             total,
+            Some(MAX_DOWNLOAD_BYTES),
             on_progress.as_ref(),
         )
         .await?;

@@ -320,8 +320,9 @@ pub async fn get_dashboard(state: State<'_, AppState>) -> Cmd<DashboardDto> {
         .collect();
 
     let schedule = load_schedule(&state).await?;
-    let today = Local::now().weekday().number_from_monday() as i64;
-    let agenda = build_agenda(&tasks, &schedule, Local::now().date_naive());
+    let local_now = Local::now();
+    let today = local_now.weekday().number_from_monday() as i64;
+    let agenda = build_agenda(&tasks, &schedule, local_now.date_naive());
     let upcoming: Vec<ScheduleEventDto> =
         next_classes(schedule, today).into_iter().take(5).collect();
 

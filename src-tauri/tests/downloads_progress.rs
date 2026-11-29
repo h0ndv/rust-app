@@ -38,6 +38,7 @@ async fn copies_every_chunk_and_reports_each_step() {
         stream::iter(chunks),
         &dest,
         Some(10 * CHUNK as u64),
+        None,
         &on_progress,
     )
     .await
@@ -65,7 +66,7 @@ async fn reports_a_final_step_even_without_a_known_total() {
         (0..9).map(|_| Ok(Bytes::from(vec![b'y'; CHUNK]))).collect();
     let (reports, on_progress) = collector();
 
-    let written = chunked_copy(stream::iter(chunks), &dest, None, &on_progress)
+    let written = chunked_copy(stream::iter(chunks), &dest, None, None, &on_progress)
         .await
         .unwrap();
 
@@ -79,7 +80,7 @@ async fn reports_a_final_step_even_without_a_known_total() {
 }
 
 #[tokio::test]
-async fn a_broken_stream_returns_a_network_error() {
+async fn a_broken_stream_leaves_nothing_behind() {
     let dir = temp_dir("broken");
     let dest = dir.join("guia.pdf");
     let chunks: Vec<Result<Bytes, io::Error>> = vec![
@@ -88,13 +89,43 @@ async fn a_broken_stream_returns_a_network_error() {
     ];
     let (_reports, on_progress) = collector();
 
-    let result = chunked_copy(stream::iter(chunks), &dest, None, &on_progress).await;
+    let result = chunked_copy(stream::iter(chunks), &dest, None, None, &on_progress).await;
 
     assert!(result.is_err());
     assert!(matches!(
         result.unwrap_err(),
         rust_app_lib::error::AppError::Network(_)
     ));
+    assert!(!dest.exists(), "the final file must not exist");
+    assert_eq!(
+        std::fs::read_dir(&dir).unwrap().count(),
+        0,
+        "no partial file survives"
+    );
+
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[tokio::test]
+async fn the_copy_aborts_before_writing_past_the_limit() {
+    let dir = temp_dir("limit");
+    let dest = dir.join("video.mp4");
+    let chunks: Vec<Result<Bytes, io::Error>> =
+        (0..4).map(|_| Ok(Bytes::from(vec![b'v'; CHUNK]))).collect();
+    let (_reports, on_progress) = collector();
+
+    let result = chunked_copy(
+        stream::iter(chunks),
+        &dest,
+        Some(4 * CHUNK as u64),
+        Some(100 * 1024),
+        &on_progress,
+    )
+    .await;
+
+    assert!(result.is_err(), "the copy must stop at the limit");
+    assert!(!dest.exists());
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
 
     std::fs::remove_dir_all(&dir).ok();
 }

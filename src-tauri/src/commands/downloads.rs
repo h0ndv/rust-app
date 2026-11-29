@@ -35,6 +35,12 @@ pub async fn open_downloaded(state: State<'_, AppState>, file_id: String) -> Cmd
 pub async fn open_downloads_folder(state: State<'_, AppState>) -> Cmd<()> {
     let folder = state.repo.downloads_dir(&state.downloads_fallback).await?;
 
+    // The folder is created on the first download; opening it before that
+    // failed with an internal error.
+    tokio::fs::create_dir_all(&folder)
+        .await
+        .map_err(|error| AppError::Internal(format!("could not create the folder: {error}")))?;
+
     tauri_plugin_opener::open_path(&folder, None::<&str>)
         .map_err(|error| AppError::Internal(format!("could not open the folder: {error}")))
 }

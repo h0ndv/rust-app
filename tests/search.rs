@@ -347,6 +347,84 @@ fn an_announcement_link_carries_no_focus() {
     assert!(!html.contains("focus="), "html was {html}");
 }
 
+#[test]
+fn a_new_query_in_the_route_reloads_the_results() {
+    use std::cell::RefCell;
+
+    use dioxus::core::NoOpMutations;
+
+    #[derive(Props, Clone)]
+    struct QProps {
+        transport: FakeTransport,
+        slot: Rc<RefCell<Option<Signal<Option<String>>>>>,
+        initial: String,
+    }
+
+    impl PartialEq for QProps {
+        fn eq(&self, other: &Self) -> bool {
+            self.transport == other.transport
+                && Rc::ptr_eq(&self.slot, &other.slot)
+                && self.initial == other.initial
+        }
+    }
+
+    fn q_screen(props: QProps) -> Element {
+        let api = use_hook(|| Api::new(Rc::new(props.transport.clone())));
+        let toasts = use_hook(ToastStore::new);
+        let sync = use_signal(SyncView::default);
+        let session = use_signal(|| None::<SessionState>);
+        let data_version = use_signal(|| 0u64);
+        let language = use_signal(|| Language::En);
+        use_context_provider(|| AppContext {
+            api,
+            sync,
+            session,
+            data_version,
+            toasts,
+            language,
+        });
+
+        let q = use_signal(|| Some(props.initial.clone()));
+        *props.slot.borrow_mut() = Some(q);
+
+        rsx! {
+            SearchScreen { q: q() }
+        }
+    }
+
+    let fake = FakeTransport::ok(search_payload());
+    let slot = Rc::new(RefCell::new(None));
+    let mut vdom = VirtualDom::new_with_props(
+        q_screen,
+        QProps {
+            transport: fake.clone(),
+            slot: Rc::clone(&slot),
+            initial: "lab".into(),
+        },
+    );
+    vdom.rebuild(&mut NoOpMutations);
+    vdom.render_immediate(&mut NoOpMutations);
+    vdom.render_immediate(&mut NoOpMutations);
+
+    let mut signal = slot.borrow().expect("the query signal");
+    vdom.in_runtime(|| signal.set(Some("boletas".into())));
+    vdom.render_immediate(&mut NoOpMutations);
+    vdom.render_immediate(&mut NoOpMutations);
+
+    let queries: Vec<Value> = fake
+        .calls()
+        .iter()
+        .filter(|(command, _)| command == "search")
+        .map(|(_, args)| args["query"].clone())
+        .collect();
+
+    assert!(queries.contains(&json!("lab")), "queries were {queries:?}");
+    assert!(
+        queries.contains(&json!("boletas")),
+        "a new q must search again: {queries:?}"
+    );
+}
+
 #[derive(Props, Clone)]
 struct ScreenProps {
     transport: FakeTransport,

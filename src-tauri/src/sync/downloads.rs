@@ -8,8 +8,6 @@ use crate::db::repo::Repo;
 use crate::error::AppError;
 use crate::sync::sources::MoodleSource;
 
-const MAX_BYTES: u64 = 100 * 1024 * 1024;
-
 /// Safe name for disk: no separators, no leading dots and no extension loss
 /// when trimming.
 pub fn safe_name(name: &str) -> String {
@@ -132,19 +130,6 @@ async fn download_one(
     let path = moodle
         .download_with_progress(&url, &dest, on_progress)
         .await?;
-
-    let size = tokio::fs::metadata(&path)
-        .await
-        .map_err(|e| AppError::Internal(format!("could not read the file: {e}")))?
-        .len();
-
-    if size > MAX_BYTES {
-        let _ = tokio::fs::remove_file(&path).await;
-        return Err(AppError::Internal(format!(
-            "the file exceeds {} MB",
-            MAX_BYTES / 1024 / 1024
-        )));
-    }
 
     Ok(path)
 }

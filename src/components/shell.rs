@@ -193,7 +193,9 @@ pub fn ConnectionBanner(online: bool) -> Element {
     }
 
     rsx! {
-        Alert { variant: AlertVariant::Warning, class: "mb-6",
+        div {
+            role: "status",
+            class: "mb-6 flex flex-col gap-1 rounded-md border border-warning/40 bg-warning/5 p-3 text-sm text-warning-foreground",
             span { class: "font-medium", "{t(\"net.offlineTitle\")}" }
             span { class: "text-xs", "{t(\"net.offlineBody\")}" }
         }
@@ -213,8 +215,8 @@ pub fn SyncErrorList(errors: Vec<String>) -> Element {
         Alert { variant: AlertVariant::Destructive, class: "mb-6",
             span { class: "font-medium", "{t(\"shell.syncErrors\")}" }
             ul { class: "flex flex-col gap-1 text-xs",
-                for error in errors {
-                    li { key: "{error}", "{error}" }
+                for (index, error) in errors.iter().enumerate() {
+                    li { key: "{index}", "{error}" }
                 }
             }
         }

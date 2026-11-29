@@ -192,6 +192,8 @@ checkpoint run after every sync.
 | `files`           | Attachments and resources with `local_path` and hash          |
 | `grade_items`     | Banner and Moodle grade rows, kept separate by `source`       |
 | `grade_totals`    | One total per course, term and source                         |
+| `grade_gpa`       | The Banner term and cumulative GPA, one row per term          |
+| `recent_searches` | The last five queries the user searched                       |
 | `schedule_events` | Weekly blocks with room, building and instructor              |
 | `announcements`   | Forum posts                                                   |
 | `events`          | Local novelty log used by Novedades                           |
@@ -262,17 +264,18 @@ wasm-bindgen glue that `dx` generates.
 
 ## 11. Commands and DTOs
 
-`commands/` exposes 30 commands. Reads return DTOs re-exported by `commands/dto.rs` from
+`commands/` exposes 33 commands. Reads return DTOs re-exported by `commands/dto.rs` from
 `crates/contracts`; the UI never sees database models and the backend never sees
 interface types.
 
-| Group    | Commands                                                                                                                                              |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Session  | `connect(source?)`, `session_state`, `refresh_session`                                                                                                |
-| Sync     | `start_sync`, `cancel_sync`, `sync_status`                                                                                                            |
-| Reads    | `get_dashboard`, `has_local_data`, `list_courses`, `get_course`, `list_tasks`, `list_resources`, `list_grades`, `get_schedule`, `list_news`, `search` |
-| Settings | `get_settings`, `save_settings`, `set_language`, `set_window_theme`                                                                                   |
-| Actions  | `acknowledge`, `open_in_app`, `download_file`, `export_data`, `clear_downloads`, `recovery_notice`, `clear_data`, `notification_permission`, `request_notification_permission`, `send_notification` |
+| Group     | Commands                                                                                                                                              |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Session   | `connect(source?)`, `session_state`, `refresh_session`                                                                                                |
+| Sync      | `start_sync`, `cancel_sync`, `sync_status`                                                                                                            |
+| Reads     | `get_dashboard`, `has_local_data`, `list_courses`, `get_course`, `list_tasks`, `list_resources`, `list_grades`, `get_schedule`, `list_news`, `search`, `recent_searches` |
+| Settings  | `get_settings`, `save_settings`, `set_language`, `set_window_theme`                                                                                   |
+| Downloads | `download_file`, `open_downloaded`, `open_downloads_folder`                                                                                          |
+| Actions   | `acknowledge`, `open_in_app`, `export_data`, `clear_downloads`, `recovery_notice`, `clear_data`, `notification_permission`, `request_notification_permission`, `send_notification` |
 
 Filters (`TaskFilter`, `ResourceFilter`) travel lowercase so the JSON stays
 `"overdue"`, `"new"`. `no_data` is spelled out in the enum because the lowercase rename
@@ -292,10 +295,11 @@ The other settings are read where they are used: the scheduler reads
 and on save, and notifications honor `settings.notifications`.
 
 Events emitted by the backend: `session://changed`, `sync://progress`,
-`sync://finished`, `download://finished`, `download://error`. The interface listens to
-all five; `download_file` only queues the job in the download worker and returns, then
-the UI waits for the matching `download://finished` or `download://error` before it
-refreshes the row or shows the failure toast.
+`sync://finished`, `download://started`, `download://progress`, `download://finished`,
+`download://error`. The interface listens to all seven; `download_file` only queues the
+job in the download worker and returns, then the UI follows `download://started` and the
+`download://progress` byte counts (one every 256 KiB plus a final one) until the matching
+`download://finished` or `download://error` arrives.
 
 ## 12. Decisions and tradeoffs
 

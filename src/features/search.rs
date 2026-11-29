@@ -216,11 +216,26 @@ pub fn SearchScreen(q: Option<String>) -> Element {
     let app = use_app();
     let resource_api = app.api.clone();
     let data_version = app.data_version;
-    let start = q.unwrap_or_default();
+    let start = q.clone().unwrap_or_default();
     let mut input = use_signal(|| start.clone());
-    let mut query = use_signal(|| start);
+    let mut query = use_signal(|| start.clone());
     let mut filter = use_signal(SearchFilter::default);
     use_search_shortcut("search-input");
+
+    // The router reuses the scope between two `/buscar?q=` URLs, so the prop
+    // has to reach the signals or the list would show the previous query. The
+    // guard compares against the last prop, not the typed text, so it never
+    // overwrites what the user is writing.
+    let mut synced = use_signal(|| start.clone());
+    use_effect(use_reactive((&q,), move |(next,)| {
+        let next = next.unwrap_or_default();
+        if *synced.peek() == next {
+            return;
+        }
+        synced.set(next.clone());
+        input.set(next.clone());
+        query.set(next);
+    }));
 
     let recent_api = app.api.clone();
     let recent = use_resource(move || {
@@ -289,6 +304,8 @@ pub fn SearchScreen(q: Option<String>) -> Element {
                     id: "search-input",
                     class: "flex-1 rounded-md border border-border bg-background px-3 py-2 text-sm",
                     placeholder: t("search.placeholder"),
+                    aria_label: t("search.title"),
+                    aria_keyshortcuts: "Control+K",
                     value: "{input}",
                     oninput: move |event| input.set(event.value()),
                 }

@@ -150,8 +150,14 @@ fn ResourceRow(
                             aria_valuemax: "100",
                             aria_valuenow: percent.map(|value| value.to_string()),
                             div {
-                                class: "h-full bg-primary",
-                                style: "width: {percent.unwrap_or(100)}%",
+                                class: if percent.is_some() {
+                                    "h-full bg-primary"
+                                } else {
+                                    "h-full w-1/3 animate-pulse bg-primary"
+                                },
+                                style: percent
+                                    .map(|percent| format!("width: {percent}%"))
+                                    .unwrap_or_default(),
                             }
                         }
                         span { class: "text-xs text-muted-foreground",
@@ -239,9 +245,13 @@ pub async fn download_file(api: &Api, toasts: &dyn ToastSink, file_id: &str) -> 
 
 /// Opens the local copy with the default application. A file deleted by hand
 /// comes back as `not_found` and the backend drops the record.
-pub async fn open_downloaded_file(api: &Api, toasts: &dyn ToastSink, file_id: &str) {
-    if let Err(error) = api.open_downloaded(file_id).await {
-        toasts.push(Toast::new(ToastKind::Error, t(error.key())));
+pub async fn open_downloaded_file(api: &Api, toasts: &dyn ToastSink, file_id: &str) -> bool {
+    match api.open_downloaded(file_id).await {
+        Ok(()) => true,
+        Err(error) => {
+            toasts.push(Toast::new(ToastKind::Error, t(error.key())));
+            false
+        }
     }
 }
 
@@ -315,11 +325,17 @@ pub fn ResourcesScreen() -> Element {
     let on_open_file = {
         let api = app.api.clone();
         let toasts = app.toasts.clone();
+        let mut data_version = app.data_version;
         move |id: String| {
             let api = api.clone();
             let toasts = toasts.clone();
             spawn_future(async move {
-                open_downloaded_file(&api, &toasts, &id).await;
+                if !open_downloaded_file(&api, &toasts, &id).await {
+                    // The backend drops the record when the file is gone; the
+                    // list has to reload so the row stops offering it.
+                    let next = (*data_version.peek()).wrapping_add(1);
+                    data_version.set(next);
+                }
             });
         }
     };

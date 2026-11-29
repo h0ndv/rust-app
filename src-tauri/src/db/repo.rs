@@ -774,8 +774,6 @@ impl Repo {
 }
 
 impl Repo {
-    /// Keeps index statistics fresh and trims the WAL after a sync. Safe to
-    /// call on an in-memory database; both statements are no-ops there.
     /// Keeps the newest five queries. A repeat moves to the top instead of
     /// duplicating, and a blank search is ignored.
     pub async fn remember_search(&self, query: &str, at: &str) -> Result<(), AppError> {
@@ -817,6 +815,8 @@ impl Repo {
         .map_err(|e| AppError::Internal(format!("could not read the searches: {e}")))
     }
 
+    /// Keeps index statistics fresh and trims the WAL after a sync. Safe to
+    /// call on an in-memory database; both statements are no-ops there.
     pub async fn optimize(&self) -> Result<(), AppError> {
         sqlx::query("PRAGMA optimize")
             .execute(&self.pool)

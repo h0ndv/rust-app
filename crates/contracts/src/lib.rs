@@ -192,7 +192,8 @@ pub struct DashboardDto {
 }
 
 /// One local day of the home agenda: the classes that fall on that weekday and
-/// the tasks due that date. `date` is `YYYY-MM-DD` in the user's timezone.
+/// the tasks due that date. `date` is `YYYY-MM-DD` in the user's timezone and
+/// `weekday` follows 1 = Monday through 7 = Sunday.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct AgendaDayDto {
     pub date: String,

@@ -32,10 +32,12 @@ pub fn Screen(
 #[component]
 pub fn Loading() -> Element {
     rsx! {
-        div { class: "flex flex-col gap-2", aria_busy: "true",
-            span { class: "sr-only", "{t(\"common.loading\")}" }
-            for _ in 0..3 {
-                div { class: "h-4 animate-pulse rounded-md bg-muted" }
+        div { class: "flex flex-col gap-2",
+            span { class: "sr-only", role: "status", "{t(\"common.loading\")}" }
+            div { class: "flex flex-col gap-2", aria_busy: "true",
+                for _ in 0..3 {
+                    div { class: "h-4 animate-pulse rounded-md bg-muted" }
+                }
             }
         }
     }

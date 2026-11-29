@@ -60,62 +60,99 @@ pub fn response_chunks(response: Response) -> impl Stream<Item = Result<Bytes, A
 /// Writes a chunked body to disk and reports progress every
 /// `PROGRESS_STEP` bytes plus once at the end. The caller owns the
 /// response so it can pick the total from `content_length`.
+///
+/// The bytes land in `<dest>.part` and are renamed only on success: a
+/// broken stream, a timeout or a body over `limit` leaves no file behind,
+/// because a half-written PDF under its final name looks like a download.
 pub async fn chunked_copy<S, E>(
     stream: S,
     dest: &Path,
     total: Option<u64>,
+    limit: Option<u64>,
     on_progress: &(dyn Fn(u64, Option<u64>) + Send + Sync),
 ) -> Result<u64, AppError>
 where
     S: Stream<Item = Result<Bytes, E>>,
     E: std::fmt::Display,
 {
-    if let Some(parent) = dest.parent().filter(|p| !p.as_os_str().is_empty()) {
-        tokio::fs::create_dir_all(parent)
+    let part = part_path(dest);
+
+    let result = async {
+        if let Some(parent) = part.parent().filter(|p| !p.as_os_str().is_empty()) {
+            tokio::fs::create_dir_all(parent)
+                .await
+                .map_err(|e| AppError::Internal(format!("could not create the folder: {e}")))?;
+        }
+
+        let file = tokio::fs::File::create(&part)
             .await
-            .map_err(|e| AppError::Internal(format!("could not create the folder: {e}")))?;
-    }
+            .map_err(|e| AppError::Internal(format!("could not create {}: {e}", dest.display())))?;
+        let mut writer = tokio::io::BufWriter::new(file);
+        let mut source = std::pin::pin!(stream);
+        let mut received = 0u64;
+        let mut reported = 0u64;
 
-    let file = tokio::fs::File::create(dest)
-        .await
-        .map_err(|e| AppError::Internal(format!("could not create {}: {e}", dest.display())))?;
-    let mut writer = tokio::io::BufWriter::new(file);
-    let mut source = std::pin::pin!(stream);
-    let mut received = 0u64;
-    let mut reported = 0u64;
+        loop {
+            let next = tokio::time::timeout(BODY_TIMEOUT, source.next())
+                .await
+                .map_err(|_| AppError::Network("the download took too long".into()))?;
 
-    loop {
-        let next = tokio::time::timeout(BODY_TIMEOUT, source.next())
-            .await
-            .map_err(|_| AppError::Network("the download took too long".into()))?;
+            let Some(chunk) = next else {
+                break;
+            };
+            let chunk = chunk.map_err(|e| AppError::Network(e.to_string()))?;
 
-        let Some(chunk) = next else {
-            break;
-        };
-        let chunk = chunk.map_err(|e| AppError::Network(e.to_string()))?;
+            received += chunk.len() as u64;
+            if let Some(limit) = limit.filter(|limit| received > *limit) {
+                return Err(AppError::Internal(format!(
+                    "the file exceeds {} MB",
+                    limit / 1024 / 1024
+                )));
+            }
+
+            writer.write_all(&chunk).await.map_err(|e| {
+                AppError::Internal(format!("could not save {}: {e}", dest.display()))
+            })?;
+
+            if received - reported >= PROGRESS_STEP {
+                reported = received;
+                on_progress(received, total);
+            }
+        }
 
         writer
-            .write_all(&chunk)
+            .flush()
             .await
             .map_err(|e| AppError::Internal(format!("could not save {}: {e}", dest.display())))?;
-        received += chunk.len() as u64;
+        // Windows refuses to rename while the handle is open.
+        drop(writer);
 
-        if received - reported >= PROGRESS_STEP {
-            reported = received;
+        if received != reported {
             on_progress(received, total);
         }
+
+        tokio::fs::rename(&part, dest)
+            .await
+            .map_err(|e| AppError::Internal(format!("could not save {}: {e}", dest.display())))?;
+
+        Ok::<u64, AppError>(received)
+    }
+    .await;
+
+    if result.is_err() {
+        let _ = tokio::fs::remove_file(&part).await;
     }
 
-    writer
-        .flush()
-        .await
-        .map_err(|e| AppError::Internal(format!("could not save {}: {e}", dest.display())))?;
+    result
+}
 
-    if received != reported {
-        on_progress(received, total);
-    }
-
-    Ok(received)
+fn part_path(dest: &Path) -> std::path::PathBuf {
+    let mut name = dest
+        .file_name()
+        .map(|name| name.to_os_string())
+        .unwrap_or_else(|| "download".into());
+    name.push(".part");
+    dest.with_file_name(name)
 }
 
 #[derive(Clone)]

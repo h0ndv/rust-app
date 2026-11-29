@@ -16,6 +16,9 @@ pub struct Setting {
 }
 
 #[derive(Debug, Serialize)]
+/// The durable tables. `search_index` and `recent_searches` are derived data
+/// (the index rebuilds on sync, the searches are UI history), so they are not
+/// exported.
 pub struct Snapshot {
     pub version: u32,
     pub exported_at: i64,
