@@ -14,7 +14,7 @@ $watcher = Start-Job -ScriptBlock {
 } -ArgumentList (Get-Location).Path
 
 try {
-    dx serve --port 1420 --interactive false
+    dx serve --port 5173 --interactive false
     $code = $LASTEXITCODE
 }
 finally {

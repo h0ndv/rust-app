@@ -28,11 +28,17 @@ pub fn parse_trusted(value: &str) -> Result<Url, AppError> {
     }
 }
 
+/// The port `dx serve` binds in development. It must match `build.devUrl` in
+/// `tauri.conf.json` and the `--port` in `scripts/dev.ps1`. 1420 is unusable on
+/// machines where Hyper-V reserves 1401-1600, because the bind fails with
+/// WSAEACCES (10013).
+pub const DEV_PORT: u16 = 5173;
+
 pub fn app_url(url: &Url, dev: bool) -> bool {
     match (url.scheme(), url.host_str()) {
         ("tauri", Some("localhost")) => true,
         ("http" | "https", Some("tauri.localhost")) => url.port().is_none(),
-        ("http", _) => dev && url.port() == Some(1420),
+        ("http", _) => dev && url.port() == Some(DEV_PORT),
         _ => false,
     }
 }
@@ -113,11 +119,11 @@ mod tests {
 
     #[test]
     fn dev_origin_is_allowed_only_in_dev() {
-        let local = Url::parse("http://localhost:1420/").unwrap();
+        let local = Url::parse(&format!("http://localhost:{DEV_PORT}/")).unwrap();
         assert!(app_url(&local, true));
         assert!(!app_url(&local, false));
 
-        let lan = Url::parse("http://192.168.1.10:1420/").unwrap();
+        let lan = Url::parse(&format!("http://192.168.1.10:{DEV_PORT}/")).unwrap();
         assert!(app_url(&lan, true));
         assert!(!app_url(&lan, false));
     }

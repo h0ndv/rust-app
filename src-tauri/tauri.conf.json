@@ -5,7 +5,7 @@
   "identifier": "com.santotomas.rustapp",
   "build": {
     "beforeDevCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev.ps1",
-    "devUrl": "http://localhost:1420",
+    "devUrl": "http://localhost:5173",
     "beforeBuildCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1",
     "frontendDist": "../dist/public"
   },
@@ -42,7 +42,7 @@
         "style-src": "'self' 'unsafe-inline'",
         "img-src": "'self' data:",
         "font-src": "'self'",
-        "connect-src": "'self' ipc: http://ipc.localhost ws://localhost:1420",
+        "connect-src": "'self' ipc: http://ipc.localhost ws://localhost:5173",
         "object-src": "'none'",
         "base-uri": "'self'",
         "form-action": "'none'"

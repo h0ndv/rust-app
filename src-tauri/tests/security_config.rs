@@ -45,7 +45,7 @@ fn dev_csp_allows_vite_hmr() {
     let csp = &config()["app"]["security"]["devCsp"];
     assert_eq!(
         csp["connect-src"].as_str(),
-        Some("'self' ipc: http://ipc.localhost ws://localhost:1420")
+        Some("'self' ipc: http://ipc.localhost ws://localhost:5173")
     );
     assert_eq!(
         csp["script-src"].as_str(),
