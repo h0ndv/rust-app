@@ -244,10 +244,15 @@ wasm-bindgen glue that `dx` generates.
   `withGlobalTauri`), serializes args with `serde-wasm-bindgen`'s JSON-compatible mode
   because the default emits ES maps Tauri cannot read, and decodes rejections into
   `UiError`. Native builds use `UnsupportedTransport`; tests inject a fake.
-- **Events.** `src/events.rs` subscribes to three Tauri events (`session://changed`,
-  `sync://progress`, `sync://finished`). Each subscription returns a `Listener` that
-  keeps the JS closure alive and calls the unlisten function before releasing it, so a
-  pending `listen` can never hand Tauri a freed callback.
+- **Events.** `src/events.rs` subscribes to the Tauri events the screens need
+  (`session://changed`, `sync://progress`, `sync://finished` and the four `download://`
+  ones). Each subscription returns a `Listener` that keeps the JS closure alive and calls
+  the unlisten function before releasing it, so a pending `listen` can never hand Tauri a
+  freed callback.
+- **Tray and background.** `src-tauri/src/tray.rs` adds the notification-area icon with
+  Open / Sync now / Quit, labelled from `settings.language` at startup. Closing the main
+  window prevents the close and hides it, so the process, `spawn_scheduler` and the
+  notification listener survive; only Quit exits.
 - **Copy and locale.** `rust-i18n` compiles `locales/en.yml` and `locales/es.yml`.
   `settings.language` drives the catalog, the document language and date formatting.
   Rust sends stable English codes and serialized `AppError` objects, so rewording a

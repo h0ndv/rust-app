@@ -11,6 +11,7 @@ pub mod moodle;
 pub mod security;
 pub mod state;
 pub mod sync;
+pub mod tray;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -79,21 +80,36 @@ pub fn run() {
             let folder = downloads_folder(&data_dir);
             let downloads = Downloads::new(repo.clone(), live, folder.clone(), Some(emitter));
 
+            let language = tauri::async_runtime::block_on(repo.language())
+                .unwrap_or_else(|_| "en".to_string());
+
             app.manage(AppState::new(pool, repo, Arc::clone(&sync), folder));
             app.manage(recovery);
             app.manage(sync);
             app.manage(downloads);
 
+            tray::build(app.handle(), &language)?;
+
             Ok(())
         })
-        .on_window_event(|window, event| {
-            if matches!(event, tauri::WindowEvent::Focused(true))
-                && window.label() == auth::MAIN_WINDOW
-                && let Some(session) = window.app_handle().try_state::<Arc<SessionManager>>()
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::CloseRequested { api, .. }
+                if window.label() == auth::MAIN_WINDOW =>
+            {
+                // The tray keeps the process, the scheduler and the
+                // notification listener alive; only Quit exits.
+                api.prevent_close();
+                let _ = window.hide();
+            }
+            tauri::WindowEvent::Focused(true)
+                if window.label() == auth::MAIN_WINDOW
+                    && let Some(session) =
+                        window.app_handle().try_state::<Arc<SessionManager>>() =>
             {
                 let session = Arc::clone(session.inner());
                 tauri::async_runtime::spawn(async move { session.refresh_on_focus().await });
             }
+            _ => {}
         })
         .invoke_handler(tauri::generate_handler![
             commands::connect,

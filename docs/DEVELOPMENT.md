@@ -39,7 +39,7 @@ Stop `tauri dev` before running `cargo test`: both write to the same target dire
 | `dx bundle --release`                                          | Bundle copied to `dist/public`               |
 | `cargo tauri build`                                            | Installers under `target/release/bundle`     |
 | `cargo test -p rust-app-ui`                                   | 216 interface tests                          |
-| `cd src-tauri; cargo test`                                    | 129 backend tests                            |
+| `cd src-tauri; cargo test`                                    | 132 backend tests                            |
 | `cargo test -p rust-app-contracts`                            | 9 wire-format tests                          |
 | `cargo test -p rust-app-ui --test e2e -- --ignored`           | Windows WebDriver smoke (needs tooling)      |
 | `wasm-pack test --headless --chrome --test wasm_smoke --features web` | Browser smoke for the Dioxus runtime |
@@ -87,7 +87,7 @@ All green. A failing test you did not cause still gets reported by name.
   `TauriTransport` only compiles for `wasm32`.
 - `crates/contracts/tests/wire.rs` pins the JSON shape shared by both sides.
 
-Current totals: 216 interface tests, 129 backend tests and 9 contract tests.
+Current totals: 216 interface tests, 132 backend tests and 9 contract tests.
 
 ## 7. Conventions
 
@@ -163,6 +163,10 @@ lists the technical errors of the last sync.
 course, the screen filters by kind, Ctrl+K focuses the box, `/buscar?q=` keeps the query in
 the URL and the last five searches live in `recent_searches` (migration 0005).
 
+**Tray:** the main window hides instead of closing, the tray icon offers Open / Sync now /
+Quit, and the scheduler keeps syncing on the saved interval while the window is hidden, so
+the sync-finished notification still fires.
+
 **Missing:** the manual checklist in §11 on a clean machine. The automated layer passes,
 including the wasm smoke; only the WebDriver e2e still needs its drivers.
 
@@ -186,7 +190,7 @@ Checked on 2026-11-28 on the development machine; the smoke rows keep their
 | ------------------------ | ------------------------------------------------------------------------ | ------------------------- |
 | Formatting               | `cargo fmt --all --check`                                                | pass                      |
 | Interface                | `cargo test -p rust-app-ui`                                              | 216 passed, 1 ignored     |
-| Backend                  | `cargo test -p rust-app`                                                 | 129 passed                |
+| Backend                  | `cargo test -p rust-app`                                                 | 132 passed                |
 | Contracts                | `cargo test -p rust-app-contracts`                                       | 9 passed                  |
 | Lints                    | `cargo clippy --workspace --all-targets`                                 | pass, no warnings         |
 | Wasm build               | `cargo check -p rust-app-ui --target wasm32-unknown-unknown --features web` | pass                   |

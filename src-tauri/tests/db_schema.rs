@@ -143,6 +143,29 @@ async fn creates_all_tables() {
 }
 
 #[tokio::test]
+async fn the_saved_language_defaults_to_english_and_is_normalized() {
+    let pool = test_pool().await;
+    let repo = Repo::new(pool.clone());
+
+    assert_eq!(repo.language().await.unwrap(), "en");
+
+    sqlx::query(
+        "INSERT INTO settings (key, value) VALUES ('language', ' es ') 
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(repo.language().await.unwrap(), "es");
+
+    sqlx::query("UPDATE settings SET value = 'es<bad>' WHERE key = 'language'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(repo.language().await.unwrap(), "en");
+}
+
+#[tokio::test]
 async fn schema_can_be_applied_twice() {
     let pool = test_pool().await;
     migrate(&pool).await.unwrap();

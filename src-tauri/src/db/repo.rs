@@ -86,6 +86,20 @@ impl Repo {
             .clamp(5, 24 * 60))
     }
 
+    /// The interface language saved in Settings. The tray reads it once at
+    /// startup, so the native menu matches before the webview exists.
+    pub async fn language(&self) -> Result<String, AppError> {
+        let value: Option<String> = sqlx::query_scalar("SELECT value FROM settings WHERE key = ?")
+            .bind("language")
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|e| AppError::Internal(format!("could not read the language: {e}")))?;
+
+        Ok(value
+            .map(|value| crate::commands::data::normalize_language(&value))
+            .unwrap_or_else(|| "en".to_string()))
+    }
+
     pub async fn downloads_dir(&self, fallback: &Path) -> Result<PathBuf, AppError> {
         let value: Option<String> = sqlx::query_scalar("SELECT value FROM settings WHERE key = ?")
             .bind("downloads_dir")
