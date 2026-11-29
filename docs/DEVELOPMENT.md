@@ -39,7 +39,7 @@ Stop `tauri dev` before running `cargo test`: both write to the same target dire
 | `dx bundle --release`                                          | Bundle copied to `dist/public`               |
 | `cargo tauri build`                                            | Installers under `target/release/bundle`     |
 | `cargo test -p rust-app-ui`                                   | 216 interface tests                          |
-| `cd src-tauri; cargo test`                                    | 132 backend tests                            |
+| `cd src-tauri; cargo test`                                    | 137 backend tests                            |
 | `cargo test -p rust-app-contracts`                            | 9 wire-format tests                          |
 | `cargo test -p rust-app-ui --test e2e -- --ignored`           | Windows WebDriver smoke (needs tooling)      |
 | `wasm-pack test --headless --chrome --test wasm_smoke --features web` | Browser smoke for the Dioxus runtime |
@@ -87,7 +87,20 @@ All green. A failing test you did not cause still gets reported by name.
   `TauriTransport` only compiles for `wasm32`.
 - `crates/contracts/tests/wire.rs` pins the JSON shape shared by both sides.
 
-Current totals: 216 interface tests, 132 backend tests and 9 contract tests.
+Current totals: 216 interface tests, 137 backend tests and 9 contract tests.
+
+### Capturing a page for a parser
+
+When a parser needs real markup, the app can save a page it already fetched:
+start `cargo tauri dev` with `RUST_APP_CAPTURE_URL` set to a substring of the URL and run
+a sync. The body lands in `src-tauri/tests/fixtures/moodle/`, named after the module and
+the query id. The hook is inert without the variable and compiled out of release builds.
+
+```powershell
+$env:RUST_APP_CAPTURE_URL = "mod/forum/view.php?id=19644248"
+cargo tauri dev
+Remove-Item Env:RUST_APP_CAPTURE_URL
+```
 
 ## 7. Conventions
 
@@ -167,6 +180,12 @@ the URL and the last five searches live in `recent_searches` (migration 0005).
 Quit, and the scheduler keeps syncing on the saved interval while the window is hidden, so
 the sync-finished notification still fires.
 
+**Announcements:** the captured course exposes its forum as a button inside a label, so the
+parser also follows forum anchors by caption. That forum is a general one (students can
+post); when no news forum exists it is used as the announcement channel. Each discussion
+becomes an announcement with its title, link and date, read from `data-timestamp` because
+Moodle sends `datetime=""`.
+
 **Missing:** the manual checklist in §11 on a clean machine. The automated layer passes,
 including the wasm smoke; only the WebDriver e2e still needs its drivers.
 
@@ -190,7 +209,7 @@ Checked on 2026-11-28 on the development machine; the smoke rows keep their
 | ------------------------ | ------------------------------------------------------------------------ | ------------------------- |
 | Formatting               | `cargo fmt --all --check`                                                | pass                      |
 | Interface                | `cargo test -p rust-app-ui`                                              | 216 passed, 1 ignored     |
-| Backend                  | `cargo test -p rust-app`                                                 | 132 passed                |
+| Backend                  | `cargo test -p rust-app`                                                 | 137 passed                |
 | Contracts                | `cargo test -p rust-app-contracts`                                       | 9 passed                  |
 | Lints                    | `cargo clippy --workspace --all-targets`                                 | pass, no warnings         |
 | Wasm build               | `cargo check -p rust-app-ui --target wasm32-unknown-unknown --features web` | pass                   |

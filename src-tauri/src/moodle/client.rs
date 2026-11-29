@@ -65,7 +65,9 @@ impl MoodleClient {
             return Ok(String::new());
         }
 
-        crate::http::read_text(response).await
+        let text = crate::http::read_text(response).await?;
+        crate::capture::maybe_save(url, &text);
+        Ok(text)
     }
 
     async fn get_path(&self, path: &str) -> Result<String, AppError> {

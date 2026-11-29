@@ -258,6 +258,8 @@ pub fn parse_course_html(html: &str, section: i64) -> Result<MoodleSection, AppE
     })
 }
 
+const NEWS_FORUM_KEYS: [&str; 4] = ["novedad", "anuncio", "aviso", "announcement"];
+
 pub fn parse_news_forum_url(html: &str) -> Option<String> {
     let doc = Html::parse_document(html);
     let forum = selector("li.activity.modtype_forum");
@@ -273,8 +275,7 @@ pub fn parse_news_forum_url(html: &str) -> Option<String> {
             .unwrap_or_default()
             .to_lowercase();
 
-        let key = ["novedad", "anuncio", "aviso", "announcement"];
-        if !key.iter().any(|key| name.contains(key)) {
+        if !NEWS_FORUM_KEYS.iter().any(|key| name.contains(key)) {
             continue;
         }
 
@@ -286,6 +287,20 @@ pub fn parse_news_forum_url(html: &str) -> Option<String> {
             return Some(href.to_string());
         }
     }
+
+    // A teacher can embed the forum as a button inside a label. The course page
+    // then has no module of type forum, only the link and its caption.
+    for anchor in doc.select(&fallback) {
+        let text = text_of(anchor).to_lowercase();
+        if !NEWS_FORUM_KEYS.iter().any(|key| text.contains(key)) {
+            continue;
+        }
+
+        if let Some(href) = anchor.value().attr("href") {
+            return Some(href.to_string());
+        }
+    }
+
     None
 }
 
@@ -301,6 +316,21 @@ fn timestamp(value: &str) -> Option<i64> {
     chrono::DateTime::parse_from_rfc3339(value)
         .ok()
         .map(|date| date.timestamp())
+}
+
+/// Moodle renders `<time datetime="">` with the real value in `data-timestamp`
+/// (epoch seconds), so parsing only the attribute loses every date.
+fn element_timestamp(element: &scraper::ElementRef) -> Option<i64> {
+    element
+        .value()
+        .attr("datetime")
+        .and_then(timestamp)
+        .or_else(|| {
+            element
+                .value()
+                .attr("data-timestamp")
+                .and_then(|value| value.trim().parse().ok())
+        })
 }
 
 pub fn parse_announcements_html(html: &str) -> Result<Vec<MoodleAnnouncement>, AppError> {
@@ -336,8 +366,7 @@ pub fn parse_announcements_html(html: &str) -> Result<Vec<MoodleAnnouncement>, A
         let published_at = post
             .select(&time_selector)
             .next()
-            .and_then(|element| element.value().attr("datetime"))
-            .and_then(timestamp);
+            .and_then(|element| element_timestamp(&element));
 
         out.push(MoodleAnnouncement {
             id: url.as_deref().and_then(discussion_id),
@@ -375,8 +404,7 @@ pub fn parse_announcements_html(html: &str) -> Result<Vec<MoodleAnnouncement>, A
         let published_at = row
             .select(&time_selector)
             .next()
-            .and_then(|element| element.value().attr("datetime"))
-            .and_then(timestamp);
+            .and_then(|element| element_timestamp(&element));
 
         out.push(MoodleAnnouncement {
             id: Some(id),

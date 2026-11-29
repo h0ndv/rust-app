@@ -1,5 +1,6 @@
 pub mod auth;
 pub mod banner;
+pub mod capture;
 pub mod commands;
 pub mod db;
 pub mod ellucian;

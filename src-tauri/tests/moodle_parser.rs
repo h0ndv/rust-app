@@ -1,7 +1,7 @@
 use rust_app_lib::error::AppError;
 use rust_app_lib::moodle::parser::{
     parse_announcements_html, parse_assignment_html, parse_calendar_json, parse_course_html,
-    parse_courses_json, parse_grade_total_html,
+    parse_courses_json, parse_grade_total_html, parse_news_forum_url,
 };
 
 #[test]
@@ -71,6 +71,52 @@ fn parses_forum_announcements() {
     let items = parse_announcements_html(html).unwrap();
     assert_eq!(items[0].title, "Cambio de sala");
     assert_eq!(items[0].body, "La clase se mueve a la 505.");
+}
+
+#[test]
+fn parses_the_real_forum_discussion_list() {
+    let html = include_str!("fixtures/moodle/forum_view_19644248.html");
+    let items = parse_announcements_html(html).unwrap();
+
+    assert_eq!(items.len(), 2, "items were {items:?}");
+    assert!(
+        items
+            .iter()
+            .any(|item| item.title.contains("Definición de grupos")),
+        "items were {items:?}"
+    );
+    assert!(
+        items.iter().all(|item| item
+            .url
+            .as_deref()
+            .is_some_and(|url| url.contains("discuss.php?d="))),
+        "items were {items:?}"
+    );
+    assert!(
+        items
+            .iter()
+            .all(|item| item.id.is_some() && item.published_at.is_some()),
+        "items were {items:?}"
+    );
+}
+
+#[test]
+fn finds_the_news_forum_even_when_it_is_a_button_inside_a_label() {
+    // The real course has no `li.activity.modtype_forum`: the teacher put the
+    // forum as a button in a label, so the module scan alone finds nothing.
+    let html = include_str!("fixtures/moodle/course_821065_s3.html");
+
+    assert_eq!(
+        parse_news_forum_url(html).as_deref(),
+        Some("https://aulasvirtuales.santotomas.cl/mod/forum/view.php?id=19644248")
+    );
+}
+
+#[test]
+fn a_course_without_a_forum_has_no_url() {
+    let html = r#"<li class="activity modtype_assign"><a class="aalink" href="/mod/assign/view.php?id=1">Tarea</a></li>"#;
+
+    assert_eq!(parse_news_forum_url(html), None);
 }
 
 #[test]
