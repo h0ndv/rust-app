@@ -75,6 +75,9 @@ fn no_identity_survives_a_capture() {
         for value in captured(&text, r#""lastName"\s*:\s*"([^"]*)""#) {
             assert_eq!(value, "UNO;DOS", "{path} keeps a full name");
         }
+        for value in captured(&text, r#""studentPidm"\s*:\s*"?(\d+)"#) {
+            assert_eq!(value, "1", "{path} keeps the Banner student id");
+        }
     }
 }
 

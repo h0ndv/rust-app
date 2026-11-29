@@ -159,6 +159,65 @@ Cookie: `JSESSIONID`.
 }
 ```
 
+**Grade components** ("Componentes" button; captured 2026-11-29)
+
+The components live outside `studentGrades`, under
+`https://selferviceprd.santotomas.cl/StudentSelfService/componentDetails/`. The page
+reads both paths from `#componentDetailsEndPoint` and `#subComponentDetailsEndPoint`.
+
+| Endpoint                                                                                                              | Result                                                                    |
+| --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `GET /componentDetails?selectedTerm=CODE&selectedCrn=CRN&filterText=&pageOffset=0&pageMaxSize=50&sortColumn=name&sortDirection=asc` | `{success, totalCount, data[]}`: the top-level components (CPR, NEX, ATTRGRD, N1…) |
+| `GET /subComponentDetails?selectedTerm=CODE&selectedCrn=CRN&selectedComponentId=ID&sortColumn=name&sortDirection=asc`  | `{success, data[]}`: the children of one component                        |
+
+Only components with `hasSubComponents: true` have children; the others answer an
+empty `data`. All eight courses of 202620 have `hasComponent: "Y"`.
+
+```json
+{
+    "componentId": 101,
+    "subComponentId": 202,
+    "isComponent": false,
+    "hasSubComponents": false,
+    "name": "2",
+    "description": "MTT ORAL",
+    "weight": "20",
+    "score": "1,2",
+    "totalScore": "20",
+    "grade": "6,0",
+    "percentage": "6",
+    "mustPass": false,
+    "inclusionIndicator": null,
+    "gradeScale": "PREGR_70",
+    "courseReferenceNumber": "10001",
+    "termCode": "202620",
+    "studentPidm": 1
+}
+```
+
+| Field                            | Meaning                                                                   |
+| -------------------------------- | ------------------------------------------------------------------------- |
+| `componentId`                    | Component id; a child carries its parent's `componentId`                  |
+| `subComponentId`                 | `-1` on a top-level component, the child's own id otherwise               |
+| `description`                    | Title shown in the table, **HTML-escaped** (`Presentaci&oacute;n`)        |
+| `name`                           | Short code (`CPR`, `NEX`, `ATTRGRD`, `1`, `2`…)                           |
+| `weight`                         | Weight in percent points, a string (`"70"`, `"0"`)                        |
+| `score` / `totalScore`           | Puntaje: `"1,2"` out of `"20"`, comma decimals, `null` when not graded    |
+| `grade`                          | Calificación, a string: `"6,0"`, or a letter such as `"AP"` for attendance |
+| `percentage`                     | Porcentaje, a string with comma decimals                                  |
+| `mustPass`                       | "Debe aprobar"                                                            |
+| `inclusionIndicator`             | Etapa: `"F"` final, `"M"` mid-term, `null` on children                    |
+
+Without `Accept: application/json` and `X-Requested-With: XMLHttpRequest` the
+endpoint answers `200` with an **empty body**, so Banner requests go through
+`HttpClient::get_ajax`. The in-window fallback runs through WebView2's
+`ExecuteScript`, which does not await a Promise (it reports one as `{}`): the
+script uses a synchronous XHR and returns a plain object.
+
+The payload carries `studentPidm`; never store it. The fixtures are
+`tests/fixtures/banner/components.json`, `sub_components.json` and
+`components_ungraded.json`, with fictional ids and grades.
+
 **`reqwest` limitation**: `/term`, `/level` and `/studyPath` respond with the Microsoft
 sign-in page when called outside the browser. `/courses` and `/gpa` only work inside
 the page. The client tries `reqwest` first and falls back to `eval_json` in a hidden

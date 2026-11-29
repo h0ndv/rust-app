@@ -117,7 +117,12 @@ struct ScheduleRow {
 
 #[derive(FromRow)]
 struct GradeRow {
+    course_id: String,
     course_fullname: String,
+    group_id: Option<String>,
+    group_name: Option<String>,
+    group_code: Option<String>,
+    section: Option<String>,
     name: String,
     grade: Option<f64>,
     max_grade: Option<f64>,
@@ -369,6 +374,24 @@ pub async fn get_course(state: State<'_, AppState>, group_id: String) -> Cmd<Cou
     Ok(to_contract(detail))
 }
 
+fn component_dto(row: crate::db::models::GradeComponent) -> contracts::GradeComponentDto {
+    contracts::GradeComponentDto {
+        id: row.id,
+        parent_id: row.parent_id,
+        crn: row.crn,
+        code: row.code,
+        title: row.title,
+        weight: row.weight,
+        score: row.score,
+        max_score: row.max_score,
+        grade: row.grade,
+        grade_text: row.grade_text,
+        percentage: row.percentage,
+        must_pass: row.must_pass,
+        stage: row.stage,
+    }
+}
+
 pub fn to_contract(detail: crate::db::repo::CourseDetailDto) -> CourseDetailDto {
     CourseDetailDto {
         group: detail.group,
@@ -417,6 +440,7 @@ pub fn to_contract(detail: crate::db::repo::CourseDetailDto) -> CourseDetailDto 
                 source: row.source,
             })
             .collect(),
+        components: detail.components.into_iter().map(component_dto).collect(),
         schedule: detail
             .schedule
             .into_iter()
@@ -472,9 +496,34 @@ pub async fn list_resources(
 
 #[tauri::command]
 pub async fn list_grades(state: State<'_, AppState>, term: Option<String>) -> Cmd<GradesDto> {
+    grades_payload(&state.pool, &state.repo, term).await
+}
+
+/// The course label without Moodle's term prefix: the group name, with the
+/// code and section apart so a lecture and its lab can be told apart.
+fn grade_course_label(row: &GradeRow) -> (String, Option<String>) {
+    let name = row
+        .group_name
+        .clone()
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or_else(|| row.course_fullname.clone());
+    let section = match (row.group_code.as_deref(), row.section.as_deref()) {
+        (Some(code), Some(section)) => Some(format!("{code}-{section}")),
+        (Some(code), None) => Some(code.to_string()),
+        (None, Some(section)) => Some(section.to_string()),
+        (None, None) => None,
+    };
+    (name, section)
+}
+
+pub async fn grades_payload(
+    pool: &sqlx::SqlitePool,
+    repo: &crate::db::repo::Repo,
+    term: Option<String>,
+) -> Result<GradesDto, AppError> {
     let terms: Vec<String> =
         sqlx::query_scalar("SELECT DISTINCT term FROM grade_items ORDER BY term DESC")
-            .fetch_all(&state.pool)
+            .fetch_all(pool)
             .await
             .map_err(fail)?;
 
@@ -483,14 +532,27 @@ pub async fn list_grades(state: State<'_, AppState>, term: Option<String>) -> Cm
         .unwrap_or_else(|| "202620".to_string());
 
     let banner: Vec<GradeRow> = sqlx::query_as(
-        "SELECT c.fullname AS course_fullname, g.name, g.grade, g.max_grade, g.source
+        "SELECT g.course_id, c.fullname AS course_fullname, c.group_id,
+                cg.name AS group_name, cg.code AS group_code, c.section,
+                g.name, g.grade, g.max_grade, g.source
          FROM grade_items g
          JOIN courses c ON c.id = g.course_id
+         LEFT JOIN course_groups cg ON cg.id = c.group_id
          WHERE g.source = 'banner' AND g.term = ?
-         ORDER BY c.fullname",
+         ORDER BY COALESCE(cg.name, c.fullname), c.section",
     )
     .bind(&selected)
-    .fetch_all(&state.pool)
+    .fetch_all(pool)
+    .await
+    .map_err(fail)?;
+
+    let components: Vec<crate::db::models::GradeComponent> = sqlx::query_as(
+        "SELECT * FROM grade_components
+         WHERE term = ?
+         ORDER BY course_id, position",
+    )
+    .bind(&selected)
+    .fetch_all(pool)
     .await
     .map_err(fail)?;
 
@@ -501,23 +563,35 @@ pub async fn list_grades(state: State<'_, AppState>, term: Option<String>) -> Cm
          WHERE t.source = 'moodle'
          ORDER BY c.fullname",
     )
-    .fetch_all(&state.pool)
+    .fetch_all(pool)
     .await
     .map_err(fail)?;
 
-    let gpa = state.repo.gpa_for(&selected).await?;
+    let gpa = repo.gpa_for(&selected).await?;
 
     Ok(GradesDto {
         term: selected,
         terms,
         banner: banner
             .into_iter()
-            .map(|row| GradeRowDto {
-                course: row.course_fullname,
-                name: row.name,
-                grade: row.grade,
-                max_grade: row.max_grade,
-                source: row.source,
+            .map(|row| {
+                let (course, section) = grade_course_label(&row);
+                let components = components
+                    .iter()
+                    .filter(|component| component.course_id == row.course_id)
+                    .cloned()
+                    .map(component_dto)
+                    .collect();
+                GradeRowDto {
+                    course,
+                    name: row.name,
+                    grade: row.grade,
+                    max_grade: row.max_grade,
+                    source: row.source,
+                    group_id: row.group_id,
+                    section,
+                    components,
+                }
             })
             .collect(),
         moodle_totals: totals
@@ -780,6 +854,72 @@ pub async fn set_language(state: State<'_, AppState>, language: String) -> Cmd<(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn grades_carry_the_group_label_and_every_component() {
+        let pool = crate::db::connect(std::path::Path::new(":memory:"))
+            .await
+            .unwrap();
+        crate::db::migrate(&pool).await.unwrap();
+        let repo = crate::db::repo::Repo::new(pool.clone());
+
+        for statement in [
+            "INSERT INTO course_groups (id, code, name) VALUES ('g1', 'IGR-00167', 'Minería de Datos')",
+            "INSERT INTO courses (id, group_id, source, fullname, section, banner_crn)
+             VALUES ('c1', 'g1', 'moodle', 'Semestre Pregrado 2026 - 2 Minería de Datos (IGR-00167-00G)', '00G', '30061')",
+            "INSERT INTO grade_items (id, course_id, term, name, source)
+             VALUES ('banner:202620:30061', 'c1', '202620', 'Minería De Datos', 'banner')",
+        ] {
+            sqlx::query(statement).execute(&pool).await.unwrap();
+        }
+        let component =
+            |id: &str, parent: Option<&str>, position: i64| crate::db::models::GradeComponent {
+                id: id.into(),
+                course_id: "c1".into(),
+                term: "202620".into(),
+                crn: "30061".into(),
+                parent_id: parent.map(str::to_string),
+                title: id.into(),
+                weight: Some(50.0),
+                score: None,
+                max_score: None,
+                grade: Some(6.0),
+                percentage: None,
+                must_pass: None,
+                stage: None,
+                position,
+                updated_at: None,
+                code: id.into(),
+                grade_text: Some("6,0".into()),
+            };
+        repo.replace_grade_components(
+            "c1",
+            "202620",
+            "30061",
+            &[
+                component("CPR", None, 0),
+                component("CPR:1", Some("CPR"), 1),
+                component("NEX", None, 2),
+            ],
+        )
+        .await
+        .unwrap();
+
+        let grades = grades_payload(&pool, &repo, None).await.unwrap();
+
+        let row = &grades.banner[0];
+        assert_eq!(row.course, "Minería de Datos");
+        assert_eq!(row.section.as_deref(), Some("IGR-00167-00G"));
+        assert_eq!(row.group_id.as_deref(), Some("g1"));
+        assert_eq!(
+            row.components
+                .iter()
+                .map(|c| c.code.as_str())
+                .collect::<Vec<_>>(),
+            ["CPR", "CPR:1", "NEX"],
+            "children are listed after their parent"
+        );
+    }
 
     #[test]
     fn normalizes_language_tags() {

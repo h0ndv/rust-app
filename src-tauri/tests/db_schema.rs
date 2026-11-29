@@ -367,11 +367,13 @@ fn component(id: &str, course: &str, grade: Option<f64>) -> GradeComponent {
         term: "202620".into(),
         crn: "10335".into(),
         parent_id: None,
+        code: "CPR".into(),
         title: format!("Component {id}"),
         weight: Some(30.0),
         score: None,
         max_score: None,
         grade,
+        grade_text: grade.map(|value| value.to_string()),
         percentage: None,
         must_pass: None,
         stage: None,
@@ -442,4 +444,25 @@ async fn a_zero_grade_round_trips() {
         .await
         .unwrap();
     assert_eq!(grade, Some(0.0));
+}
+
+#[tokio::test]
+async fn a_letter_grade_is_kept_as_text() {
+    let pool = test_pool().await;
+    let repo = Repo::new(pool.clone());
+    let mut attendance = component("a", "c1", None);
+    attendance.code = "ATTRGRD".into();
+    attendance.grade_text = Some("AP".into());
+
+    repo.replace_grade_components("c1", "202620", "10335", &[attendance])
+        .await
+        .unwrap();
+
+    let (code, text): (String, Option<String>) =
+        sqlx::query_as("SELECT code, grade_text FROM grade_components")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(code, "ATTRGRD");
+    assert_eq!(text.as_deref(), Some("AP"));
 }

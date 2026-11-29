@@ -209,6 +209,28 @@ _version: 2
   en: 'Grades'
 'courseDetail.noGrades':
   en: 'No grades published.'
+'courseDetail.components.title':
+  en: 'Grade components'
+'courseDetail.components.name':
+  en: 'Component'
+'courseDetail.components.weight':
+  en: 'Weight'
+'courseDetail.components.score':
+  en: 'Score'
+'courseDetail.components.grade':
+  en: 'Grade'
+'courseDetail.components.percentage':
+  en: 'Percentage'
+'courseDetail.components.stage':
+  en: 'Stage'
+'courseDetail.components.mustPass':
+  en: 'Must pass'
+'courseDetail.components.stageFinal':
+  en: 'Final'
+'courseDetail.components.stageMidterm':
+  en: 'Mid-term'
+'courseDetail.components.empty':
+  en: 'Banner has not published grade components for this course.'
 'courseDetail.schedule':
   en: 'Schedule'
 'courseDetail.noSchedule':
@@ -285,6 +307,8 @@ _version: 2
   en: 'Course'
 'grades.grade':
   en: 'Grade'
+'grades.finalGrade':
+  en: 'Final grade'
 'grades.total':
   en: 'Total'
 'grades.termGpa':

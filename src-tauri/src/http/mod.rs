@@ -186,6 +186,17 @@ impl HttpClient {
         self.send(with_cookies(self.client.get(url), cookies)).await
     }
 
+    /// A GET sent the way a page's own AJAX call is: some Banner endpoints
+    /// answer an empty body to a request without these headers.
+    pub async fn get_ajax(&self, url: &str, cookies: &str) -> Result<Response, AppError> {
+        let request = self
+            .client
+            .get(url)
+            .header(reqwest::header::ACCEPT, "application/json")
+            .header("X-Requested-With", "XMLHttpRequest");
+        self.send(with_cookies(request, cookies)).await
+    }
+
     pub async fn post_json<T: Serialize>(
         &self,
         url: &str,

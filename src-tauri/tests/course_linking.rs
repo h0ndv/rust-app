@@ -31,6 +31,7 @@ fn banner_grade(subject: &str, number: &str, section: &str, crn: &str) -> Banner
         term: "202620".to_string(),
         term_title: "Semestre Pregrado 2026 - 2".to_string(),
         level: "02".to_string(),
+        has_component: false,
     }
 }
 

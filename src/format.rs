@@ -77,6 +77,15 @@ pub fn format_grade(value: Option<f64>, locale: Language) -> String {
     separate_decimals(format!("{:.1}", round_one_decimal(value)), locale)
 }
 
+/// Banner's scores and weights: up to two decimals, trailing zeros dropped
+/// (`1,24`, `20`, `87,5`).
+pub fn format_number(value: f64, locale: Language) -> String {
+    let fixed = format!("{value:.2}");
+    let trimmed = fixed.trim_end_matches('0').trim_end_matches('.');
+    let trimmed = if trimmed == "-0" { "0" } else { trimmed };
+    separate_decimals(trimmed.to_string(), locale)
+}
+
 pub fn format_size(bytes: Option<i64>, locale: Language) -> String {
     let Some(bytes) = bytes.filter(|bytes| *bytes != 0) else {
         return String::new();

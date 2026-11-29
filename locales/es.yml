@@ -209,6 +209,28 @@ _version: 2
   es: 'Notas'
 'courseDetail.noGrades':
   es: 'Sin notas publicadas.'
+'courseDetail.components.title':
+  es: 'Componentes de nota'
+'courseDetail.components.name':
+  es: 'Componente'
+'courseDetail.components.weight':
+  es: 'Peso'
+'courseDetail.components.score':
+  es: 'Puntaje'
+'courseDetail.components.grade':
+  es: 'Calificación'
+'courseDetail.components.percentage':
+  es: 'Porcentaje'
+'courseDetail.components.stage':
+  es: 'Etapa'
+'courseDetail.components.mustPass':
+  es: 'Debe aprobar'
+'courseDetail.components.stageFinal':
+  es: 'Final'
+'courseDetail.components.stageMidterm':
+  es: 'Parcial'
+'courseDetail.components.empty':
+  es: 'Banner no ha publicado componentes de nota para este ramo.'
 'courseDetail.schedule':
   es: 'Horario'
 'courseDetail.noSchedule':
@@ -285,6 +307,8 @@ _version: 2
   es: 'Ramo'
 'grades.grade':
   es: 'Nota'
+'grades.finalGrade':
+  es: 'Nota final'
 'grades.total':
   es: 'Total'
 'grades.termGpa':

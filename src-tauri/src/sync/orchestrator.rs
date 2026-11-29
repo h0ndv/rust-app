@@ -12,7 +12,8 @@ use crate::auth::Source;
 use crate::banner::models::BannerGrade;
 use crate::db::linking::{course_groups, course_rows, link_courses, shortname_term};
 use crate::db::models::{
-    Activity, Announcement, FileItem, GradeGpa, GradeItem, GradeTotal, ScheduleEvent, SourceStatus,
+    Activity, Announcement, FileItem, GradeComponent, GradeGpa, GradeItem, GradeTotal,
+    ScheduleEvent, SourceStatus,
 };
 use crate::ellucian::models::{EllucianClass, InstructionalEvent};
 use crate::error::AppError;
@@ -356,6 +357,8 @@ impl SyncOrchestrator {
         {
             errors.push(format!("notas: {error}"));
         }
+        self.persist_components(&banner_grades, &by_crn, &mut errors)
+            .await;
         step += 1;
         self.publish(progress(step), None, errors.clone());
 
@@ -753,6 +756,66 @@ impl SyncOrchestrator {
         }
 
         Ok(())
+    }
+
+    /// A course whose request fails keeps the components stored by an earlier
+    /// run; the error names only the CRN.
+    async fn persist_components(
+        &self,
+        grades: &[BannerGrade],
+        by_crn: &HashMap<String, String>,
+        errors: &mut Vec<String>,
+    ) {
+        let now = Utc::now().to_rfc3339();
+
+        for grade in grades.iter().filter(|grade| grade.has_component) {
+            let Some(course_id) = by_crn.get(&grade.crn) else {
+                continue;
+            };
+
+            let components = match self.deps.banner.components(&grade.term, &grade.crn).await {
+                Ok(components) => components,
+                Err(error) => {
+                    errors.push(format!("componentes {}: {error}", grade.crn));
+                    continue;
+                }
+            };
+
+            let prefix = format!("banner:{}:{}:", grade.term, grade.crn);
+            let rows: Vec<GradeComponent> = components
+                .into_iter()
+                .map(|component| GradeComponent {
+                    id: format!("{prefix}{}", component.id),
+                    course_id: course_id.clone(),
+                    term: grade.term.clone(),
+                    crn: grade.crn.clone(),
+                    parent_id: component
+                        .parent_id
+                        .map(|parent| format!("{prefix}{parent}")),
+                    title: component.title,
+                    weight: component.weight,
+                    score: component.score,
+                    max_score: component.max_score,
+                    grade: component.grade,
+                    percentage: component.percentage,
+                    must_pass: component.must_pass,
+                    stage: component.stage,
+                    position: component.position,
+                    updated_at: Some(now.clone()),
+                    code: component.code,
+                    grade_text: component.grade_text,
+                })
+                .collect();
+
+            if let Err(error) = self
+                .deps
+                .repo
+                .replace_grade_components(course_id, &grade.term, &grade.crn, &rows)
+                .await
+            {
+                errors.push(format!("componentes {}: {error}", grade.crn));
+            }
+        }
     }
 
     async fn persist_schedule(

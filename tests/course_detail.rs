@@ -5,12 +5,12 @@ mod common;
 use std::str::FromStr;
 
 use contracts::{
-    ActivityRow, CourseDetailDto, CourseGroupDto, CourseSectionDto, FileRow, GradeRow, ScheduleRow,
-    TopicDto,
+    ActivityRow, CourseDetailDto, CourseGroupDto, CourseSectionDto, FileRow, GradeComponentDto,
+    GradeRow, ScheduleRow, TopicDto,
 };
 use dioxus::prelude::*;
 use rust_app_ui::features::course_detail::{
-    CourseDetailView, group_tasks, preview_file, previewable,
+    CourseDetailView, component_tree, group_tasks, preview_file, previewable,
 };
 use rust_app_ui::i18n::Language;
 use rust_app_ui::router::Route;
@@ -70,6 +70,7 @@ fn detail() -> CourseDetailDto {
             max_grade: Some(7.0),
             source: "banner".into(),
         }],
+        components: Vec::new(),
         schedule: vec![
             ScheduleRow {
                 id: "h1".into(),
@@ -433,4 +434,117 @@ fn each_task_shows_its_type_badge() {
     for badge in [">Cuestionario<", ">Tarea<"] {
         assert!(spanish.contains(badge), "missing {badge}: {spanish}");
     }
+}
+
+fn component(id: &str, parent: Option<&str>, title: &str) -> GradeComponentDto {
+    GradeComponentDto {
+        id: id.into(),
+        parent_id: parent.map(str::to_string),
+        crn: "10001".into(),
+        title: title.into(),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn components_nest_under_their_parent_in_banner_order() {
+    let rows = vec![
+        component("p1", None, "Nota de Presentación"),
+        component("c1", Some("p1"), "Evaluación 1"),
+        component("c2", Some("p1"), "Evaluación 2"),
+        component("p2", None, "Nota de Examen"),
+    ];
+
+    let tree = component_tree(&rows);
+
+    assert_eq!(
+        tree.iter()
+            .map(|(parent, _)| parent.title.as_str())
+            .collect::<Vec<_>>(),
+        ["Nota de Presentación", "Nota de Examen"]
+    );
+    assert_eq!(
+        tree[0]
+            .1
+            .iter()
+            .map(|child| child.title.as_str())
+            .collect::<Vec<_>>(),
+        ["Evaluación 1", "Evaluación 2"]
+    );
+    assert!(tree[1].1.is_empty());
+}
+
+#[test]
+fn an_orphan_child_is_shown_at_the_root() {
+    let rows = vec![
+        component("p1", None, "Asistencia"),
+        component("c9", Some("gone"), "Suelta"),
+    ];
+
+    let tree = component_tree(&rows);
+
+    assert_eq!(tree.len(), 2);
+    assert_eq!(tree[1].0.title, "Suelta");
+}
+
+fn graded_detail() -> CourseDetailDto {
+    let mut parent = component("p1", None, "Nota de Presentación");
+    parent.weight = Some(70.0);
+    parent.stage = Some("F".into());
+    let mut child = component("c1", Some("p1"), "MTT WRITTEN");
+    child.weight = Some(20.0);
+    child.score = Some(1.24);
+    child.max_score = Some(20.0);
+    child.grade = Some(6.2);
+    child.grade_text = Some("6,2".into());
+    child.percentage = Some(6.2);
+    let mut zero = component("c2", Some("p1"), "ETT WRITTEN");
+    zero.score = Some(0.0);
+    zero.max_score = Some(20.0);
+    zero.grade = Some(1.0);
+    zero.grade_text = Some("1,0".into());
+    let pending = component("c3", Some("p1"), "VCW");
+    let mut attendance = component("p0", None, "Asistencia");
+    attendance.grade_text = Some("AP".into());
+    attendance.must_pass = Some(true);
+
+    let mut detail = detail();
+    detail.components = vec![attendance, parent, child, zero, pending];
+    detail
+}
+
+#[test]
+fn the_table_shows_banner_values_as_sent() {
+    let html = common::with_locale(Language::Es, || render(graded_detail(), None));
+
+    for text in [
+        "Nota de Presentación",
+        "MTT WRITTEN",
+        "70%",
+        "1,24 / 20",
+        "6,2",
+        "AP",
+        "Final",
+        "Debe aprobar",
+    ] {
+        assert!(html.contains(text), "missing {text}: {html}");
+    }
+    assert!(html.contains("<th scope=\"col\""), "html was {html}");
+}
+
+#[test]
+fn a_zero_score_shows_zero_and_an_ungraded_row_shows_a_dash() {
+    let html = common::with_locale(Language::En, || render(graded_detail(), None));
+
+    assert!(html.contains("0 / 20"), "html was {html}");
+    assert!(html.contains("—"), "html was {html}");
+}
+
+#[test]
+fn no_components_shows_the_empty_state() {
+    let html = common::with_locale(Language::En, || render(detail(), None));
+    assert!(
+        html.contains("Banner has not published grade components"),
+        "html was {html}"
+    );
 }

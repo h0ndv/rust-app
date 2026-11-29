@@ -1,5 +1,6 @@
 use contracts::{
-    ActivityRow, CourseDetailDto, CourseSectionDto, FileRow, GradeRow, ScheduleRow, TopicDto,
+    ActivityRow, CourseDetailDto, CourseSectionDto, FileRow, GradeComponentDto, GradeRow,
+    ScheduleRow, TopicDto,
 };
 use dioxus::prelude::*;
 
@@ -8,7 +9,7 @@ use crate::components::primitives::{Button, ButtonSize, ButtonVariant};
 use crate::components::{EmptyNote, ErrorNote, Loading, Screen};
 use crate::components::{Toast, ToastKind, ToastSink};
 use crate::domain::{TASK_STATUS_KEY, TaskStatus, task_status};
-use crate::format::{format_date_local, format_grade};
+use crate::format::{format_date_local, format_grade, format_number};
 use crate::i18n::{Language, resolve_language, t};
 use crate::open::open_in_app;
 use crate::state::{spawn_future, use_app};
@@ -60,6 +61,165 @@ pub fn group_tasks(topics: &[TopicDto], tasks: Vec<ActivityRow>) -> Vec<TopicGro
         });
     }
     groups
+}
+
+/// Each top-level component with its children, in Banner's order. A child
+/// whose parent is not in the list is shown at the root rather than dropped.
+pub fn component_tree(
+    rows: &[GradeComponentDto],
+) -> Vec<(GradeComponentDto, Vec<GradeComponentDto>)> {
+    let is_parent = |id: &str| {
+        rows.iter()
+            .any(|row| row.parent_id.is_none() && row.id == id)
+    };
+    let mut tree: Vec<(GradeComponentDto, Vec<GradeComponentDto>)> = Vec::new();
+
+    for row in rows {
+        match row.parent_id.as_deref() {
+            Some(parent) if is_parent(parent) => {
+                if let Some((_, children)) = tree.iter_mut().find(|(node, _)| node.id == parent) {
+                    children.push(row.clone());
+                }
+            }
+            _ => tree.push((row.clone(), Vec::new())),
+        }
+    }
+    tree
+}
+
+const DASH: &str = "—";
+
+pub fn component_grade(row: &GradeComponentDto, language: Language) -> String {
+    match (row.grade, row.grade_text.as_deref()) {
+        (Some(grade), _) => format_grade(Some(grade), language),
+        (None, Some(text)) => text.to_string(),
+        (None, None) => DASH.into(),
+    }
+}
+
+fn component_cells(row: &GradeComponentDto, language: Language) -> [String; 5] {
+    let weight = row
+        .weight
+        .map(|weight| format!("{}%", format_number(weight, language)))
+        .unwrap_or_else(|| DASH.into());
+    let score = match (row.score, row.max_score) {
+        (Some(score), Some(max)) => format!(
+            "{} / {}",
+            format_number(score, language),
+            format_number(max, language)
+        ),
+        (Some(score), None) => format_number(score, language),
+        _ => DASH.into(),
+    };
+    let grade = component_grade(row, language);
+    let percentage = row
+        .percentage
+        .map(|value| format_number(value, language))
+        .unwrap_or_else(|| DASH.into());
+    let stage = match row.stage.as_deref() {
+        Some("F") => t("courseDetail.components.stageFinal"),
+        Some("M") => t("courseDetail.components.stageMidterm"),
+        _ => String::new(),
+    };
+    [weight, score, grade, percentage, stage]
+}
+
+#[component]
+fn ComponentRow(row: GradeComponentDto, child: bool, language: Language) -> Element {
+    let [weight, score, grade, percentage, stage] = component_cells(&row, language);
+    let title_class = if child {
+        "py-2 pr-3 pl-6 text-left font-normal text-muted-foreground"
+    } else {
+        "py-2 pr-3 pl-3 text-left font-medium"
+    };
+
+    rsx! {
+        tr { class: "border-t border-border",
+            th { scope: "row", class: title_class,
+                "{row.title}"
+                if row.must_pass == Some(true) {
+                    span { class: "ml-2 rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary",
+                        "{t(\"courseDetail.components.mustPass\")}"
+                    }
+                }
+            }
+            td { class: "px-3 py-2 tabular-nums", "{weight}" }
+            td { class: "px-3 py-2 tabular-nums", "{score}" }
+            td { class: "px-3 py-2 font-medium tabular-nums", "{grade}" }
+            td { class: "px-3 py-2 tabular-nums", "{percentage}" }
+            td { class: "px-3 py-2 text-muted-foreground", "{stage}" }
+        }
+    }
+}
+
+const COMPONENT_COLUMNS: [&str; 6] = [
+    "courseDetail.components.name",
+    "courseDetail.components.weight",
+    "courseDetail.components.score",
+    "courseDetail.components.grade",
+    "courseDetail.components.percentage",
+    "courseDetail.components.stage",
+];
+
+#[component]
+fn ComponentTable(caption: String, rows: Vec<GradeComponentDto>, language: Language) -> Element {
+    let tree = component_tree(&rows);
+
+    rsx! {
+        div { class: "overflow-x-auto rounded-lg border border-border",
+            table { class: "w-full text-sm",
+                caption { class: "px-3 py-2 text-left text-xs text-muted-foreground", "{caption}" }
+                thead {
+                    tr { class: "text-left text-xs text-muted-foreground",
+                        for key in COMPONENT_COLUMNS {
+                            th { scope: "col", class: "px-3 py-2 font-medium", "{t(key)}" }
+                        }
+                    }
+                }
+                tbody {
+                    for (parent, children) in tree {
+                        ComponentRow { key: "{parent.id}", row: parent, child: false, language }
+                        for row in children {
+                            ComponentRow { key: "{row.id}", row, child: true, language }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// One table per Banner course row (a lecture and its lab are two CRNs).
+fn component_tables(
+    sections: &[CourseSectionDto],
+    components: Vec<GradeComponentDto>,
+) -> Vec<(String, Vec<GradeComponentDto>)> {
+    let mut tables: Vec<(String, Vec<GradeComponentDto>)> = Vec::new();
+    for row in components {
+        match tables.iter_mut().find(|(crn, _)| *crn == row.crn) {
+            Some((_, rows)) => rows.push(row),
+            None => tables.push((row.crn.clone(), vec![row])),
+        }
+    }
+
+    let title = t("courseDetail.components.title");
+    let several = tables.len() > 1;
+    tables
+        .into_iter()
+        .map(|(crn, rows)| {
+            let caption = if several {
+                let label = sections
+                    .iter()
+                    .find(|section| section.banner_crn.as_deref() == Some(crn.as_str()))
+                    .and_then(|section| section.section.clone())
+                    .unwrap_or(crn);
+                format!("{title} · {label}")
+            } else {
+                title.clone()
+            };
+            (caption, rows)
+        })
+        .collect()
 }
 
 #[component]
@@ -255,8 +415,10 @@ pub fn CourseDetailView(
         tasks,
         resources,
         grades,
+        components,
         schedule,
     } = detail;
+    let tables = component_tables(&group.sections, components);
 
     rsx! {
         div { class: "flex flex-col gap-8",
@@ -265,6 +427,17 @@ pub fn CourseDetailView(
                 ul { class: "flex flex-wrap gap-2 text-sm",
                     for section in group.sections {
                         SectionRow { key: "{section.id}", section }
+                    }
+                }
+            }
+
+            section { class: "flex flex-col gap-2",
+                h3 { class: "text-sm font-semibold", "{t(\"courseDetail.components.title\")}" }
+                if tables.is_empty() {
+                    EmptyNote { "{t(\"courseDetail.components.empty\")}" }
+                } else {
+                    for (caption, rows) in tables {
+                        ComponentTable { key: "{caption}", caption, rows, language }
                     }
                 }
             }

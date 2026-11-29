@@ -215,6 +215,13 @@ pub struct GradeRowDto {
     pub grade: Option<f64>,
     pub max_grade: Option<f64>,
     pub source: String,
+    #[serde(default)]
+    pub group_id: Option<String>,
+    /// Code and section, which tell apart a lecture from its lab (`IGR-00167-00G`).
+    #[serde(default)]
+    pub section: Option<String>,
+    #[serde(default)]
+    pub components: Vec<GradeComponentDto>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -343,6 +350,25 @@ pub struct ScheduleRow {
     pub instructor: Option<String>,
 }
 
+/// One row of Banner's "Componentes" table, flat: a child points at its
+/// parent through `parent_id`. Values are Banner's, never recomputed.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct GradeComponentDto {
+    pub id: String,
+    pub parent_id: Option<String>,
+    pub crn: String,
+    pub code: String,
+    pub title: String,
+    pub weight: Option<f64>,
+    pub score: Option<f64>,
+    pub max_score: Option<f64>,
+    pub grade: Option<f64>,
+    pub grade_text: Option<String>,
+    pub percentage: Option<f64>,
+    pub must_pass: Option<bool>,
+    pub stage: Option<String>,
+}
+
 /// A Moodle course section ("Unidad 1"), in course order.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct TopicDto {
@@ -358,6 +384,8 @@ pub struct CourseDetailDto {
     pub tasks: Vec<ActivityRow>,
     pub resources: Vec<FileRow>,
     pub grades: Vec<GradeRow>,
+    #[serde(default)]
+    pub components: Vec<GradeComponentDto>,
     pub schedule: Vec<ScheduleRow>,
 }
 

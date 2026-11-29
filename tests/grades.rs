@@ -2,7 +2,7 @@
 
 mod common;
 
-use contracts::{GradeRowDto, GradeTotalDto, GradesDto};
+use contracts::{GradeComponentDto, GradeRowDto, GradeTotalDto, GradesDto};
 use dioxus::prelude::*;
 use rust_app_ui::features::grades::GradesView;
 use rust_app_ui::i18n::Language;
@@ -17,6 +17,7 @@ fn fixture() -> GradesDto {
             grade: Some(6.5),
             max_grade: Some(7.0),
             source: "banner".into(),
+            ..Default::default()
         }],
         moodle_totals: vec![GradeTotalDto {
             course: "Minería de Datos".into(),
@@ -36,9 +37,16 @@ fn empty() -> GradesDto {
     }
 }
 
+#[component]
+fn GradesHarness(grades: GradesDto) -> Element {
+    rsx! {
+        GradesView { grades, on_open: |_| {} }
+    }
+}
+
 fn render(grades: GradesDto) -> String {
     dioxus_ssr::render_element(rsx! {
-        GradesView { grades }
+        GradesHarness { grades }
     })
 }
 
@@ -50,11 +58,11 @@ fn shows_banner_grades_and_moodle_total_separately() {
     assert!(html.contains("Moodle total"), "html was {html}");
     assert!(html.contains("6.5"), "html was {html}");
     assert!(html.contains("5.5"), "html was {html}");
-    assert!(html.contains("Grade"), "html was {html}");
+    assert!(html.contains("Final grade"), "html was {html}");
     assert_eq!(
-        html.matches("Minería de Datos").count(),
+        html.matches(">Minería de Datos<").count(),
         2,
-        "html was {html}"
+        "once in the Banner card and once in the Moodle table: {html}"
     );
 }
 
@@ -63,14 +71,14 @@ fn the_tables_have_a_name_and_scoped_headers() {
     let html = common::with_locale(Language::En, || render(fixture()));
 
     assert!(
-        html.contains("aria-label=\"Official grade\""),
-        "html was {html}"
+        html.contains("aria-label=\"Minería de Datos\""),
+        "each course is a named card: {html}"
     );
     assert!(
         html.contains("aria-label=\"Moodle total\""),
         "html was {html}"
     );
-    assert_eq!(html.matches("scope=\"col\"").count(), 4, "html was {html}");
+    assert_eq!(html.matches("scope=\"col\"").count(), 2, "html was {html}");
 }
 
 #[test]
@@ -107,4 +115,135 @@ fn the_empty_note_follows_the_locale() {
     let html = common::with_locale(Language::Es, || render(empty())).to_lowercase();
 
     assert_eq!(html.matches("sin publicar").count(), 2, "html was {html}");
+}
+
+fn component(
+    title: &str,
+    weight: f64,
+    grade: Option<f64>,
+    text: Option<&str>,
+) -> GradeComponentDto {
+    GradeComponentDto {
+        id: title.into(),
+        crn: "30097".into(),
+        title: title.into(),
+        weight: Some(weight),
+        grade,
+        grade_text: text.map(str::to_string),
+        ..Default::default()
+    }
+}
+
+fn with_components() -> GradesDto {
+    let mut grades = fixture();
+    grades.banner[0].grade = None;
+    grades.banner[0].group_id = Some("group:igr-00167".into());
+    grades.banner[0].section = Some("IGR-00167-00G".into());
+    grades.banner[0].components = vec![
+        component("Asistencia", 0.0, None, Some("AP")),
+        component("Nota de Presentación", 70.0, Some(6.6), Some("6,6")),
+        component("Nota de Examen", 30.0, None, None),
+    ];
+    grades
+}
+
+#[test]
+fn the_components_are_a_table_with_weight_and_grade_columns() {
+    let html = common::with_locale(Language::Es, || render(with_components()));
+
+    for header in [">Componente<", ">Peso<", ">Calificación<"] {
+        assert!(html.contains(header), "missing {header}: {html}");
+    }
+    assert_eq!(html.matches("scope=\"row\"").count(), 3, "html was {html}");
+}
+
+#[test]
+fn a_failing_grade_is_highlighted_and_a_passing_one_is_not() {
+    let mut grades = with_components();
+    grades.banner[0].components[2].grade = Some(3.1);
+    grades.banner[0].components[2].grade_text = Some("3,1".into());
+    let html = common::with_locale(Language::Es, || render(grades));
+
+    assert_eq!(
+        html.matches("text-destructive").count(),
+        1,
+        "html was {html}"
+    );
+}
+
+#[test]
+fn each_course_summarizes_its_banner_components() {
+    let html = common::with_locale(Language::Es, || render(with_components()));
+
+    for text in [
+        "Nota de Presentación",
+        "70%",
+        "6,6",
+        "Nota de Examen",
+        "30%",
+        "AP",
+        "IGR-00167-00G",
+    ] {
+        assert!(html.contains(text), "missing {text}: {html}");
+    }
+    assert!(
+        html.contains("Sin publicar"),
+        "the official grade is still pending: {html}"
+    );
+}
+
+#[test]
+fn a_course_with_components_links_to_its_detail() {
+    let html = common::with_locale(Language::En, || render(with_components()));
+
+    assert_eq!(html.matches(">View details<").count(), 1, "html was {html}");
+}
+
+#[test]
+fn a_course_without_components_shows_no_summary() {
+    let html = common::with_locale(Language::En, || render(fixture()));
+
+    assert!(!html.contains("Presentación"), "html was {html}");
+    assert!(!html.contains("%"), "html was {html}");
+}
+
+#[test]
+fn a_course_without_components_says_so() {
+    let html = common::with_locale(Language::En, || render(fixture()));
+
+    assert!(
+        html.contains("Banner has not published grade components for this course."),
+        "html was {html}"
+    );
+}
+
+#[test]
+fn graded_children_show_under_their_parent() {
+    let mut grades = with_components();
+    let mut first = component("Nota 1", 30.0, Some(1.0), Some("1,0"));
+    first.parent_id = Some("Nota de Presentación".into());
+    let mut second = component("Nota 2", 30.0, Some(4.2), Some("4,2"));
+    second.parent_id = Some("Nota de Presentación".into());
+    grades.banner[0].components.insert(2, first);
+    grades.banner[0].components.insert(3, second);
+    let html = common::with_locale(Language::Es, || render(grades));
+
+    let parent = html.find("Nota de Presentación").unwrap();
+    let child = html.find("Nota 1").expect("the child is listed");
+    let exam = html.find("Nota de Examen").unwrap();
+    assert!(
+        parent < child && child < exam,
+        "children sit under their parent: {html}"
+    );
+    assert!(html.contains("4,2"), "html was {html}");
+    assert_eq!(
+        html.matches("text-destructive").count(),
+        1,
+        "1,0 is failing: {html}"
+    );
+    assert_eq!(
+        html.matches("pl-5").count(),
+        2,
+        "the two children are indented: {html}"
+    );
 }

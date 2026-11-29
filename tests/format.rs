@@ -2,7 +2,9 @@
 
 mod common;
 
-use rust_app_ui::format::{format_agenda_date, format_date, format_grade, format_size, weekdays};
+use rust_app_ui::format::{
+    format_agenda_date, format_date, format_grade, format_number, format_size, weekdays,
+};
 use rust_app_ui::i18n::Language;
 
 #[test]
@@ -89,4 +91,13 @@ fn agenda_dates_keep_the_day_first_in_spanish() {
     assert_eq!(format_agenda_date("2026-11-28", Language::En), "Nov 28");
     assert_eq!(format_agenda_date("2026-11-28", Language::Es), "28-nov");
     assert_eq!(format_agenda_date("nope", Language::En), "nope");
+}
+
+#[test]
+fn numbers_keep_two_decimals_and_drop_trailing_zeros() {
+    assert_eq!(format_number(1.24, Language::Es), "1,24");
+    assert_eq!(format_number(1.24, Language::En), "1.24");
+    assert_eq!(format_number(20.0, Language::Es), "20");
+    assert_eq!(format_number(0.0, Language::En), "0");
+    assert_eq!(format_number(87.5, Language::Es), "87,5");
 }

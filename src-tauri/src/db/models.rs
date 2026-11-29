@@ -107,6 +107,8 @@ pub struct GradeComponent {
     pub stage: Option<String>,
     pub position: i64,
     pub updated_at: Option<String>,
+    pub code: String,
+    pub grade_text: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]

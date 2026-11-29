@@ -7,7 +7,7 @@ use url::Url;
 
 use crate::auth::{SessionManager, Source};
 use crate::banner::eval;
-use crate::banner::models::{BannerGrade, BannerOption, TermGpa};
+use crate::banner::models::{BannerComponent, BannerGrade, BannerOption, TermGpa};
 use crate::banner::parser;
 use crate::error::AppError;
 use crate::http::HttpClient;
@@ -15,6 +15,8 @@ use crate::http::HttpClient;
 pub const BANNER_BASE: &str =
     "https://selferviceprd.santotomas.cl/StudentSelfService/studentGrades";
 const WINDOW: &str = "banner";
+pub const COMPONENTS_BASE: &str =
+    "https://selferviceprd.santotomas.cl/StudentSelfService/componentDetails";
 
 pub struct BannerClient {
     http: HttpClient,
@@ -62,16 +64,53 @@ impl BannerClient {
         parser::parse_gpa_response(&self.fetch_json(&format!("gpa?term={term}")).await?)
     }
 
+    pub async fn components(
+        &self,
+        term: &str,
+        crn: &str,
+    ) -> Result<Vec<BannerComponent>, AppError> {
+        let term = encode(term);
+        let crn = encode(crn);
+        let parents = parser::parse_components_response(
+            &self
+                .fetch_url(&format!(
+                    "{COMPONENTS_BASE}/componentDetails?selectedTerm={term}&selectedCrn={crn}&filterText=&pageOffset=0&pageMaxSize=50&sortColumn=name&sortDirection=asc"
+                ))
+                .await?,
+            None,
+        )?;
+
+        let mut children = Vec::new();
+        for parent in parents.iter().filter(|parent| parent.has_children) {
+            let id = encode(&parent.id);
+            let raw = self
+                .fetch_url(&format!(
+                    "{COMPONENTS_BASE}/subComponentDetails?selectedTerm={term}&selectedCrn={crn}&selectedComponentId={id}&sortColumn=name&sortDirection=asc"
+                ))
+                .await?;
+            children.push((
+                parent.id.clone(),
+                parser::parse_components_response(&raw, Some(&parent.id))?,
+            ));
+        }
+
+        Ok(parser::merge_components(parents, children))
+    }
+
+    async fn fetch_json(&self, relative: &str) -> Result<String, AppError> {
+        self.fetch_url(&format!("{BANNER_BASE}/{relative}")).await
+    }
+
     /// `reqwest` works for some endpoints; when Banner returns the
     /// SSO page the request is retried inside the authenticated window.
-    async fn fetch_json(&self, relative: &str) -> Result<String, AppError> {
-        let url = format!("{BANNER_BASE}/{relative}");
+    async fn fetch_url(&self, url: &str) -> Result<String, AppError> {
+        let url = url.to_string();
         let cookies = self.session.cookie_header(Source::Banner).await?;
 
-        match self.http.get(&url, &cookies).await {
+        match self.http.get_ajax(&url, &cookies).await {
             Ok(response) => {
                 let text = crate::http::read_text(response).await?;
-                if parser::looks_like_sso(&text) {
+                if should_retry_in_window(&text) {
                     self.fetch_in_window(&url).await
                 } else {
                     Ok(text)
@@ -84,29 +123,18 @@ impl BannerClient {
 
     async fn fetch_in_window(&self, url: &str) -> Result<String, AppError> {
         let window = self.window().await?;
-        let script = format!(
-            r#"
-(async () => {{
-  const response = await fetch('{url}', {{
-    credentials: 'include',
-    headers: {{ 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }}
-  }});
-  const text = await response.text();
-  return JSON.stringify({{ status: response.status, body: text }});
-}})()
-"#
-        );
+        let payload: Value = eval::eval_json(&window, &window_script(url)).await?;
+        let (status, body) = window_payload(payload);
 
-        let payload: Value = eval::eval_json(&window, &script).await?;
-        let status = payload.get("status").and_then(Value::as_u64).unwrap_or(0);
-        let body = payload
-            .get("body")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string();
+        tracing::debug!(status, bytes = body.len(), url, "Banner window fetch");
 
         if matches!(status, 401 | 403) || parser::looks_like_sso(&body) {
             return Err(AppError::Unauthorized);
+        }
+        if body.trim().is_empty() {
+            return Err(AppError::Parse(format!(
+                "Banner returned an empty body (status {status}) for {url}"
+            )));
         }
         Ok(body)
     }
@@ -144,5 +172,103 @@ impl BannerClient {
             }
             tokio::time::sleep(Duration::from_millis(500)).await;
         }
+    }
+}
+
+/// WebView2 runs the script through `ExecuteScript`, which does not await a
+/// Promise (it reports one as `{}`). A synchronous XHR answers in the same
+/// turn, and returning an object keeps the result a JSON object.
+fn window_script(url: &str) -> String {
+    let url = serde_json::to_string(url).unwrap_or_else(|_| "\"\"".into());
+    format!(
+        r#"(() => {{
+  const request = new XMLHttpRequest();
+  request.open('GET', {url}, false);
+  request.withCredentials = true;
+  request.setRequestHeader('Accept', 'application/json');
+  request.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+  try {{
+    request.send();
+  }} catch (error) {{
+    return {{ status: 0, body: '' }};
+  }}
+  return {{ status: request.status, body: request.responseText }};
+}})()"#
+    )
+}
+
+/// The status and body of a window request. Accepts the object the script
+/// returns, or the same object encoded as a JSON string.
+fn window_payload(payload: Value) -> (u64, String) {
+    let payload = match payload {
+        Value::String(text) => serde_json::from_str(&text).unwrap_or(Value::Null),
+        other => other,
+    };
+    let status = payload.get("status").and_then(Value::as_u64).unwrap_or(0);
+    let body = payload
+        .get("body")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    (status, body)
+}
+
+fn encode(value: &str) -> String {
+    url::form_urlencoded::byte_serialize(value.as_bytes()).collect()
+}
+
+/// An empty body is how Banner answers an API request that lacks the page
+/// context: the same URL works from inside the authenticated window, which
+/// sends `Accept` and `X-Requested-With`.
+fn should_retry_in_window(text: &str) -> bool {
+    text.trim().is_empty() || parser::looks_like_sso(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{should_retry_in_window, window_payload, window_script};
+    use serde_json::json;
+
+    #[test]
+    fn the_window_answer_is_read_as_an_object_or_as_encoded_json() {
+        let object = json!({ "status": 200, "body": "{\"success\":true}" });
+        assert_eq!(
+            window_payload(object.clone()),
+            (200, "{\"success\":true}".to_string())
+        );
+        assert_eq!(
+            window_payload(json!(object.to_string())),
+            (200, "{\"success\":true}".to_string())
+        );
+    }
+
+    #[test]
+    fn a_pending_promise_reads_as_no_answer() {
+        // WebView2 serializes an unresolved Promise as `{}`.
+        assert_eq!(window_payload(json!({})), (0, String::new()));
+        assert_eq!(window_payload(serde_json::Value::Null), (0, String::new()));
+    }
+
+    #[test]
+    fn the_window_script_answers_synchronously_with_an_object() {
+        let script = window_script("https://example.test/a?b=1&c='x'");
+        assert!(!script.contains("await"), "{script}");
+        assert!(!script.contains("JSON.stringify"), "{script}");
+        assert!(script.contains("XMLHttpRequest"), "{script}");
+        assert!(
+            script.contains(r#""https://example.test/a?b=1&c='x'""#),
+            "{script}"
+        );
+    }
+
+    #[test]
+    fn an_empty_body_retries_in_the_window() {
+        assert!(should_retry_in_window(""));
+        assert!(should_retry_in_window("  \r\n\t"));
+    }
+
+    #[test]
+    fn json_does_not_retry() {
+        assert!(!should_retry_in_window(r#"{"success":true,"data":[]}"#));
     }
 }

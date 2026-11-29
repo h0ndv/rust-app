@@ -5,7 +5,7 @@ use async_trait::async_trait;
 
 use crate::auth::{SessionManager, Source};
 use crate::banner::BannerClient;
-use crate::banner::models::{BannerGrade, BannerOption, TermGpa};
+use crate::banner::models::{BannerComponent, BannerGrade, BannerOption, TermGpa};
 use crate::db::repo::Repo;
 use crate::ellucian::EllucianClient;
 use crate::ellucian::models::{EllucianClass, InstructionalEvent};
@@ -80,6 +80,12 @@ pub trait BannerSource: Send + Sync {
     async fn gpa(&self, term: &str) -> Result<TermGpa, AppError> {
         let _ = term;
         Err(AppError::NotFound)
+    }
+
+    /// The grade components of one course row, parents before their children.
+    async fn components(&self, term: &str, crn: &str) -> Result<Vec<BannerComponent>, AppError> {
+        let _ = (term, crn);
+        Ok(Vec::new())
     }
 }
 
@@ -213,5 +219,9 @@ impl BannerSource for LiveSources {
 
     async fn gpa(&self, term: &str) -> Result<TermGpa, AppError> {
         self.banner.gpa(term).await
+    }
+
+    async fn components(&self, term: &str, crn: &str) -> Result<Vec<BannerComponent>, AppError> {
+        self.banner.components(term, crn).await
     }
 }

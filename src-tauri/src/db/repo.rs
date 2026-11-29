@@ -517,8 +517,9 @@ impl Repo {
             sqlx::query(
                 "INSERT INTO grade_components (
                     id, course_id, term, crn, parent_id, title, weight, score, max_score,
-                    grade, percentage, must_pass, stage, position, updated_at
-                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    grade, percentage, must_pass, stage, position, updated_at, code,
+                    grade_text
+                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                  ON CONFLICT(id) DO UPDATE SET
                     course_id = excluded.course_id,
                     term = excluded.term,
@@ -533,7 +534,9 @@ impl Repo {
                     must_pass = excluded.must_pass,
                     stage = excluded.stage,
                     position = excluded.position,
-                    updated_at = excluded.updated_at",
+                    updated_at = excluded.updated_at,
+                    code = excluded.code,
+                    grade_text = excluded.grade_text",
             )
             .bind(&row.id)
             .bind(&row.course_id)
@@ -550,6 +553,8 @@ impl Repo {
             .bind(&row.stage)
             .bind(row.position)
             .bind(&row.updated_at)
+            .bind(&row.code)
+            .bind(&row.grade_text)
             .execute(&mut *transaction)
             .await
             .map_err(fail)?;

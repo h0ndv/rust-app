@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use async_trait::async_trait;
 
 use rust_app_lib::auth::Source;
-use rust_app_lib::banner::models::{BannerGrade, BannerOption, TermGpa};
+use rust_app_lib::banner::models::{BannerComponent, BannerGrade, BannerOption, TermGpa};
 use rust_app_lib::db::models::{Course, CourseGroup};
 use rust_app_lib::db::repo::Repo;
 use rust_app_lib::db::{connect, migrate};
@@ -157,27 +157,75 @@ enum GpaAnswer {
     Failing,
 }
 
+/// One answer per `components` call for a CRN, consumed in order; an exhausted
+/// list answers an empty table.
+type ComponentPlan = std::collections::HashMap<String, Vec<Result<usize, String>>>;
+
 struct FakeBanner {
     gpa_answer: GpaAnswer,
+    rows: Vec<(String, bool)>,
+    plan: std::sync::Mutex<ComponentPlan>,
+    component_calls: std::sync::Mutex<Vec<String>>,
 }
 
 impl FakeBanner {
-    fn published() -> Self {
+    fn with_gpa(gpa_answer: GpaAnswer) -> Self {
         Self {
-            gpa_answer: GpaAnswer::Published,
+            gpa_answer,
+            rows: vec![("30061".into(), true)],
+            plan: std::sync::Mutex::new([("30061".to_string(), vec![Ok(3)])].into_iter().collect()),
+            component_calls: std::sync::Mutex::new(Vec::new()),
         }
+    }
+
+    fn published() -> Self {
+        Self::with_gpa(GpaAnswer::Published)
     }
 
     fn missing() -> Self {
-        Self {
-            gpa_answer: GpaAnswer::Missing,
-        }
+        Self::with_gpa(GpaAnswer::Missing)
     }
 
     fn failing() -> Self {
+        Self::with_gpa(GpaAnswer::Failing)
+    }
+
+    fn with_components(rows: &[(&str, bool)], plan: &[(&str, Vec<Result<usize, String>>)]) -> Self {
         Self {
-            gpa_answer: GpaAnswer::Failing,
+            rows: rows
+                .iter()
+                .map(|(crn, has)| (crn.to_string(), *has))
+                .collect(),
+            plan: std::sync::Mutex::new(
+                plan.iter()
+                    .map(|(crn, answers)| (crn.to_string(), answers.clone()))
+                    .collect(),
+            ),
+            ..Self::published()
         }
+    }
+
+    fn component_calls(&self) -> Vec<String> {
+        self.component_calls.lock().unwrap().clone()
+    }
+}
+
+fn fake_component(crn: &str, index: usize) -> BannerComponent {
+    BannerComponent {
+        id: format!("{crn}-{index}"),
+        parent_id: None,
+        code: format!("C{index}"),
+        title: format!("Component {index}"),
+        weight: Some(10.0),
+        score: None,
+        max_score: Some(100.0),
+        grade: None,
+        grade_text: None,
+        percentage: None,
+        must_pass: Some(false),
+        stage: Some("F".into()),
+        has_children: false,
+        position: index as i64,
     }
 }
 
@@ -208,20 +256,38 @@ impl BannerSource for FakeBanner {
     }
 
     async fn grades(&self, term: &str, _level: &str) -> Result<Vec<BannerGrade>, AppError> {
-        Ok(vec![BannerGrade {
-            subject: "IGR".into(),
-            number: "00167".into(),
-            crn: "30061".into(),
-            section: "00G".into(),
-            title: "Minería De Datos".into(),
-            final_grade: None,
-            midterm_grade: Some("6,2".into()),
-            history_final_grade: None,
-            calculated_final_grade: None,
-            term: term.into(),
-            term_title: "Semestre Pregrado 2026 - 2".into(),
-            level: "02".into(),
-        }])
+        Ok(self
+            .rows
+            .iter()
+            .map(|(crn, has_component)| BannerGrade {
+                subject: "IGR".into(),
+                number: "00167".into(),
+                crn: crn.clone(),
+                section: "00G".into(),
+                title: "Minería De Datos".into(),
+                final_grade: None,
+                midterm_grade: Some("6,2".into()),
+                history_final_grade: None,
+                calculated_final_grade: None,
+                term: term.into(),
+                term_title: "Semestre Pregrado 2026 - 2".into(),
+                level: "02".into(),
+                has_component: *has_component,
+            })
+            .collect())
+    }
+
+    async fn components(&self, _term: &str, crn: &str) -> Result<Vec<BannerComponent>, AppError> {
+        self.component_calls.lock().unwrap().push(crn.to_string());
+        let mut plan = self.plan.lock().unwrap();
+        let answers = plan.entry(crn.to_string()).or_default();
+        if answers.is_empty() {
+            return Ok(Vec::new());
+        }
+        match answers.remove(0) {
+            Ok(count) => Ok((0..count).map(|index| fake_component(crn, index)).collect()),
+            Err(message) => Err(AppError::Network(message)),
+        }
     }
 
     async fn gpa(&self, _term: &str) -> Result<TermGpa, AppError> {
@@ -558,4 +624,67 @@ async fn a_gpa_error_marks_the_run_partial_and_keeps_the_grades() {
             .unwrap();
     assert_eq!(grades, 1, "the grades still land");
     assert_eq!(state.repo.gpa_for("202620").await.unwrap(), None);
+}
+
+async fn components_for(state: &AppState, crn: &str) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM grade_components WHERE crn = ?")
+        .bind(crn)
+        .fetch_one(&state.pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_course_with_components_stores_them() {
+    let state = test_state().await;
+    let run = state.sync.run(SyncTrigger::Manual).await.unwrap();
+
+    assert_eq!(run.status, SyncStatusKind::Ok);
+    assert_eq!(components_for(&state, "30061").await, 3);
+}
+
+#[tokio::test]
+async fn a_course_without_components_is_not_requested() {
+    let banner = Arc::new(FakeBanner::with_components(&[("30061", false)], &[]));
+    let state = test_state_with_banner(banner.clone()).await;
+    state.sync.run(SyncTrigger::Manual).await.unwrap();
+
+    assert!(banner.component_calls().is_empty());
+    assert_eq!(components_for(&state, "30061").await, 0);
+}
+
+#[tokio::test]
+async fn a_failing_course_keeps_its_components_and_the_others_still_sync() {
+    let banner = Arc::new(FakeBanner::with_components(
+        &[("30061", true), ("30060", true)],
+        &[
+            ("30061", vec![Ok(3), Err("offline".into())]),
+            ("30060", vec![Ok(1), Ok(2)]),
+        ],
+    ));
+    let state = test_state_with_banner(banner).await;
+
+    state.sync.run(SyncTrigger::Manual).await.unwrap();
+    let second = state.sync.run(SyncTrigger::Manual).await.unwrap();
+
+    assert_eq!(
+        components_for(&state, "30061").await,
+        3,
+        "kept from the first run"
+    );
+    assert_eq!(
+        components_for(&state, "30060").await,
+        2,
+        "replaced by the second run"
+    );
+    assert_eq!(second.status, SyncStatusKind::Partial);
+    let errors = state.sync.status().errors;
+    assert!(
+        errors.iter().any(|error| error.contains("30061")),
+        "{errors:?}"
+    );
+    assert!(
+        !errors.iter().any(|error| error.contains("30060")),
+        "{errors:?}"
+    );
 }
