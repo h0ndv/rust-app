@@ -57,7 +57,7 @@ pub fn download_file(downloads: State<'_, Downloads>, file_id: String) -> Cmd<()
     Ok(())
 }
 
-const CLEAR_ORDER: [&str; 16] = [
+const CLEAR_ORDER: [&str; 17] = [
     "events",
     "search_index",
     "recent_searches",
@@ -67,6 +67,7 @@ const CLEAR_ORDER: [&str; 16] = [
     "sections",
     "grade_gpa",
     "grade_totals",
+    "grade_components",
     "grade_items",
     "schedule_events",
     "course_links",

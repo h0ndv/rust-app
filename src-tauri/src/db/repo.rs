@@ -4,8 +4,8 @@ use serde::Serialize;
 use sqlx::SqlitePool;
 
 use crate::db::models::{
-    Activity, Announcement, Course, CourseGroup, FileItem, GradeGpa, GradeItem, GradeTotal,
-    ScheduleEvent, Section, SourceStatus, SyncRun,
+    Activity, Announcement, Course, CourseGroup, FileItem, GradeComponent, GradeGpa, GradeItem,
+    GradeTotal, ScheduleEvent, Section, SourceStatus, SyncRun,
 };
 use crate::error::AppError;
 
@@ -32,9 +32,11 @@ const UPSERT_COURSE: &str = "INSERT INTO courses (
 #[derive(Debug, Clone, Serialize)]
 pub struct CourseDetailDto {
     pub group: CourseGroupDto,
+    pub topics: Vec<Section>,
     pub tasks: Vec<Activity>,
     pub resources: Vec<FileItem>,
     pub grades: Vec<GradeItem>,
+    pub components: Vec<GradeComponent>,
     pub schedule: Vec<ScheduleEvent>,
 }
 
@@ -259,6 +261,17 @@ impl Repo {
 
         let sections = self.sections_for(&group.id).await?;
 
+        let topics: Vec<Section> = sqlx::query_as(
+            "SELECT s.* FROM sections s
+             JOIN courses c ON c.id = s.course_id
+             WHERE c.group_id = ?
+             ORDER BY c.id, s.position",
+        )
+        .bind(&group.id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| AppError::Internal(format!("could not read the course sections: {e}")))?;
+
         let tasks: Vec<Activity> = sqlx::query_as(
             "SELECT a.* FROM activities a
              JOIN courses c ON c.id = a.course_id
@@ -292,6 +305,17 @@ impl Repo {
         .await
         .map_err(|e| AppError::Internal(format!("could not read the grades: {e}")))?;
 
+        let components: Vec<GradeComponent> = sqlx::query_as(
+            "SELECT g.* FROM grade_components g
+             JOIN courses c ON c.id = g.course_id
+             WHERE c.group_id = ?
+             ORDER BY g.crn, g.position",
+        )
+        .bind(&group.id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| AppError::Internal(format!("could not read the grade components: {e}")))?;
+
         let schedule: Vec<ScheduleEvent> = sqlx::query_as(
             "SELECT s.* FROM schedule_events s
              JOIN courses c ON c.id = s.course_id
@@ -310,9 +334,11 @@ impl Repo {
                 name: group.name,
                 sections,
             },
+            topics,
             tasks,
             resources,
             grades,
+            components,
             schedule,
         })
     }
@@ -463,6 +489,73 @@ impl Repo {
         .await
         .map_err(|e| AppError::Internal(format!("could not save grade {}: {e}", item.id)))
         .map(|_| ())
+    }
+
+    /// Banner answers with the full list of a course row, so the stored rows
+    /// for that row are swapped in one transaction and removed components go away.
+    pub async fn replace_grade_components(
+        &self,
+        course_id: &str,
+        term: &str,
+        crn: &str,
+        rows: &[GradeComponent],
+    ) -> Result<(), AppError> {
+        let fail = |e: sqlx::Error| {
+            AppError::Internal(format!("could not save the components of {crn}: {e}"))
+        };
+        let mut transaction = self.pool.begin().await.map_err(fail)?;
+
+        sqlx::query("DELETE FROM grade_components WHERE course_id = ? AND term = ? AND crn = ?")
+            .bind(course_id)
+            .bind(term)
+            .bind(crn)
+            .execute(&mut *transaction)
+            .await
+            .map_err(fail)?;
+
+        for row in rows {
+            sqlx::query(
+                "INSERT INTO grade_components (
+                    id, course_id, term, crn, parent_id, title, weight, score, max_score,
+                    grade, percentage, must_pass, stage, position, updated_at
+                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 ON CONFLICT(id) DO UPDATE SET
+                    course_id = excluded.course_id,
+                    term = excluded.term,
+                    crn = excluded.crn,
+                    parent_id = excluded.parent_id,
+                    title = excluded.title,
+                    weight = excluded.weight,
+                    score = excluded.score,
+                    max_score = excluded.max_score,
+                    grade = excluded.grade,
+                    percentage = excluded.percentage,
+                    must_pass = excluded.must_pass,
+                    stage = excluded.stage,
+                    position = excluded.position,
+                    updated_at = excluded.updated_at",
+            )
+            .bind(&row.id)
+            .bind(&row.course_id)
+            .bind(&row.term)
+            .bind(&row.crn)
+            .bind(&row.parent_id)
+            .bind(&row.title)
+            .bind(row.weight)
+            .bind(row.score)
+            .bind(row.max_score)
+            .bind(row.grade)
+            .bind(row.percentage)
+            .bind(row.must_pass)
+            .bind(&row.stage)
+            .bind(row.position)
+            .bind(&row.updated_at)
+            .execute(&mut *transaction)
+            .await
+            .map_err(fail)?;
+        }
+
+        transaction.commit().await.map_err(fail)
     }
 
     pub async fn upsert_grade_total(&self, total: &GradeTotal) -> Result<(), AppError> {

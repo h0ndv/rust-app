@@ -6,9 +6,12 @@ use std::str::FromStr;
 
 use contracts::{
     ActivityRow, CourseDetailDto, CourseGroupDto, CourseSectionDto, FileRow, GradeRow, ScheduleRow,
+    TopicDto,
 };
 use dioxus::prelude::*;
-use rust_app_ui::features::course_detail::CourseDetailView;
+use rust_app_ui::features::course_detail::{
+    CourseDetailView, group_tasks, preview_file, previewable,
+};
 use rust_app_ui::i18n::Language;
 use rust_app_ui::router::Route;
 
@@ -36,6 +39,7 @@ fn detail() -> CourseDetailDto {
                 section("s2", None, None),
             ],
         },
+        topics: Vec::new(),
         tasks: vec![
             ActivityRow {
                 id: "a1".into(),
@@ -238,5 +242,195 @@ fn course_detail_route_round_trips_with_and_without_focus() {
         let parsed = Route::from_str(&text).expect("a valid route");
 
         assert_eq!(parsed, route, "route was {text}");
+    }
+}
+
+fn topic(id: &str, name: &str) -> TopicDto {
+    TopicDto {
+        id: id.into(),
+        name: name.into(),
+    }
+}
+
+fn task_in(section: Option<&str>, id: &str, name: &str) -> ActivityRow {
+    ActivityRow {
+        id: id.into(),
+        name: name.into(),
+        section_id: section.map(str::to_string),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn groups_tasks_by_topic_and_keeps_the_orphan_last() {
+    let topics = vec![
+        topic("t1", "Unidad 1"),
+        topic("t2", "Unidad 2"),
+        topic("t3", "Unidad 3"),
+    ];
+    let tasks = vec![
+        task_in(Some("t2"), "a", "Dos"),
+        task_in(Some("t1"), "b", "Uno"),
+        task_in(None, "c", "Suelta"),
+        task_in(Some("missing"), "d", "Perdida"),
+        task_in(Some("t2"), "e", "Dos bis"),
+    ];
+
+    let groups = group_tasks(&topics, tasks);
+
+    let shape: Vec<(Option<&str>, Vec<&str>)> = groups
+        .iter()
+        .map(|g| {
+            (
+                g.id.as_deref(),
+                g.tasks.iter().map(|t| t.name.as_str()).collect(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        shape,
+        vec![
+            (Some("t1"), vec!["Uno"]),
+            (Some("t2"), vec!["Dos", "Dos bis"]),
+            (None, vec!["Suelta", "Perdida"]),
+        ]
+    );
+}
+
+#[test]
+fn tasks_render_under_their_topic_heading() {
+    let mut detail = detail();
+    detail.topics = vec![topic("t1", "Unidad 1")];
+    detail.tasks[0].section_id = Some("t1".into());
+    let html = common::with_locale(Language::En, || render(detail, None));
+
+    assert!(
+        html.contains("aria-labelledby=\"topic-t1\""),
+        "html was {html}"
+    );
+    assert!(html.contains("Unidad 1"), "html was {html}");
+    assert!(html.contains("Other tasks"), "html was {html}");
+}
+
+#[test]
+fn only_pdf_and_images_offer_a_preview() {
+    assert!(previewable(Some("application/pdf")));
+    assert!(previewable(Some("image/png")));
+    assert!(previewable(Some("image/jpeg")));
+    assert!(!previewable(Some("application/zip")));
+    assert!(!previewable(Some("text/html")));
+    assert!(!previewable(None));
+}
+
+fn pdf(local_path: Option<&str>) -> FileRow {
+    FileRow {
+        id: "f1".into(),
+        name: "Guia.pdf".into(),
+        url: "https://example.test/guia.pdf".into(),
+        mimetype: Some("application/pdf".into()),
+        local_path: local_path.map(str::to_string),
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn a_downloaded_file_previews_from_disk() {
+    let fake = common::FakeTransport::ok(serde_json::Value::Null);
+    let api = rust_app_ui::api::Api::new(std::rc::Rc::new(fake.clone()));
+    let toasts = common::FakeToasts::default();
+
+    assert!(preview_file(&api, &toasts, &pdf(Some("C:/x/guia.pdf"))).await);
+
+    assert_eq!(fake.last_command(), "open_downloaded");
+    assert_eq!(fake.last_args(), serde_json::json!({ "fileId": "f1" }));
+    assert!(toasts.items().is_empty());
+}
+
+#[tokio::test]
+async fn a_remote_file_previews_in_the_app_viewer() {
+    let fake = common::FakeTransport::ok(serde_json::Value::Null);
+    let api = rust_app_ui::api::Api::new(std::rc::Rc::new(fake.clone()));
+    let toasts = common::FakeToasts::default();
+
+    assert!(preview_file(&api, &toasts, &pdf(None)).await);
+
+    assert_eq!(fake.last_command(), "open_in_app");
+}
+
+#[tokio::test]
+async fn a_local_copy_deleted_by_hand_warns_and_falls_back_to_the_url() {
+    let fake =
+        common::FakeTransport::err(serde_json::json!({ "kind": "not_found", "message": "gone" }));
+    let api = rust_app_ui::api::Api::new(std::rc::Rc::new(fake.clone()));
+    let toasts = common::FakeToasts::default();
+
+    assert!(!preview_file(&api, &toasts, &pdf(Some("C:/x/guia.pdf"))).await);
+
+    let commands: Vec<String> = fake
+        .calls()
+        .into_iter()
+        .map(|(command, _)| command)
+        .collect();
+    assert_eq!(commands, ["open_downloaded", "open_in_app"]);
+    assert_eq!(
+        toasts.items()[0].title,
+        rust_app_ui::i18n::t("errors.not_found")
+    );
+}
+
+#[test]
+fn a_pdf_row_offers_a_preview_and_a_zip_does_not() {
+    let mut detail = detail();
+    detail.resources = vec![
+        pdf(None),
+        FileRow {
+            id: "f2".into(),
+            name: "Datos.zip".into(),
+            url: "https://example.test/datos.zip".into(),
+            mimetype: Some("application/zip".into()),
+            ..Default::default()
+        },
+    ];
+    let html = common::with_locale(Language::En, || render(detail, None));
+
+    assert_eq!(html.matches(">Preview<").count(), 1, "html was {html}");
+    assert!(
+        html.contains("aria-label=\"Preview Guia.pdf\""),
+        "html was {html}"
+    );
+}
+
+#[test]
+fn each_task_shows_its_type_badge() {
+    let mut detail = detail();
+    detail.tasks = vec![
+        ActivityRow {
+            id: "q1".into(),
+            name: "Control".into(),
+            modtype: "quiz".into(),
+            ..Default::default()
+        },
+        ActivityRow {
+            id: "a1".into(),
+            name: "Informe".into(),
+            modtype: "assign".into(),
+            ..Default::default()
+        },
+        ActivityRow {
+            id: "w1".into(),
+            name: "Taller".into(),
+            modtype: "workshop".into(),
+            ..Default::default()
+        },
+    ];
+
+    let english = common::with_locale(Language::En, || render(detail.clone(), None));
+    for badge in [">Quiz<", ">Assignment<", ">Activity<"] {
+        assert!(english.contains(badge), "missing {badge}: {english}");
+    }
+
+    let spanish = common::with_locale(Language::Es, || render(detail, None));
+    for badge in [">Cuestionario<", ">Tarea<"] {
+        assert!(spanish.contains(badge), "missing {badge}: {spanish}");
     }
 }

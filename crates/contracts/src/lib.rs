@@ -309,6 +309,7 @@ pub struct ActivityRow {
     pub due_at: Option<i64>,
     pub url: Option<String>,
     pub acknowledged_at: Option<String>,
+    pub section_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -342,9 +343,18 @@ pub struct ScheduleRow {
     pub instructor: Option<String>,
 }
 
+/// A Moodle course section ("Unidad 1"), in course order.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct TopicDto {
+    pub id: String,
+    pub name: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CourseDetailDto {
     pub group: CourseGroupDto,
+    #[serde(default)]
+    pub topics: Vec<TopicDto>,
     pub tasks: Vec<ActivityRow>,
     pub resources: Vec<FileRow>,
     pub grades: Vec<GradeRow>,

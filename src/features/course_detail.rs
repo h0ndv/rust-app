@@ -1,8 +1,12 @@
-use contracts::{ActivityRow, CourseDetailDto, CourseSectionDto, FileRow, GradeRow, ScheduleRow};
+use contracts::{
+    ActivityRow, CourseDetailDto, CourseSectionDto, FileRow, GradeRow, ScheduleRow, TopicDto,
+};
 use dioxus::prelude::*;
 
+use crate::api::Api;
 use crate::components::primitives::{Button, ButtonSize, ButtonVariant};
 use crate::components::{EmptyNote, ErrorNote, Loading, Screen};
+use crate::components::{Toast, ToastKind, ToastSink};
 use crate::domain::{TASK_STATUS_KEY, TaskStatus, task_status};
 use crate::format::{format_date_local, format_grade};
 use crate::i18n::{Language, resolve_language, t};
@@ -11,6 +15,51 @@ use crate::state::{spawn_future, use_app};
 
 fn active_language() -> Language {
     resolve_language(&rust_i18n::locale())
+}
+
+/// The tasks of one Moodle topic. `id` is `None` for the trailing group of
+/// tasks with no topic, or whose topic is not in the list.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TopicGroup {
+    pub id: Option<String>,
+    pub label: String,
+    pub tasks: Vec<ActivityRow>,
+}
+
+/// Keeps the topic order and the incoming task order inside each topic; topics
+/// with no task are left out.
+pub fn group_tasks(topics: &[TopicDto], tasks: Vec<ActivityRow>) -> Vec<TopicGroup> {
+    let mut groups: Vec<TopicGroup> = topics
+        .iter()
+        .map(|topic| TopicGroup {
+            id: Some(topic.id.clone()),
+            label: topic.name.clone(),
+            tasks: Vec::new(),
+        })
+        .collect();
+    let mut loose = Vec::new();
+
+    for task in tasks {
+        let slot = task.section_id.as_deref().and_then(|section| {
+            groups
+                .iter_mut()
+                .find(|group| group.id.as_deref() == Some(section))
+        });
+        match slot {
+            Some(group) => group.tasks.push(task),
+            None => loose.push(task),
+        }
+    }
+
+    groups.retain(|group| !group.tasks.is_empty());
+    if !loose.is_empty() {
+        groups.push(TopicGroup {
+            id: None,
+            label: t("courseDetail.otherTasks"),
+            tasks: loose,
+        });
+    }
+    groups
 }
 
 #[component]
@@ -27,6 +76,15 @@ fn SectionRow(section: CourseSectionDto) -> Element {
     }
 }
 
+fn activity_type_key(modtype: &str) -> &'static str {
+    match modtype {
+        "assign" => "activityTypes.assign",
+        "quiz" => "activityTypes.quiz",
+        "forum" => "activityTypes.forum",
+        _ => "kinds.activity",
+    }
+}
+
 #[component]
 fn TaskRow(task: ActivityRow, focus: Option<String>, language: Language) -> Element {
     let focused = focus.as_deref() == Some(task.id.as_str());
@@ -38,12 +96,16 @@ fn TaskRow(task: ActivityRow, focus: Option<String>, language: Language) -> Elem
     let status = task_status(task.status.as_deref()).unwrap_or(TaskStatus::NoData);
     let status = t(TASK_STATUS_KEY[status as usize]);
     let due = format_date_local(task.due_at, language);
+    let kind = t(activity_type_key(&task.modtype));
 
     rsx! {
         li {
             id: "focus-{task.id}",
             aria_current: focused.then_some("true"),
             class,
+            span { class: "rounded border border-border px-1.5 py-0.5 text-xs text-muted-foreground",
+                "{kind}"
+            }
             span { class: "min-w-0 flex-1 truncate", "{task.name}" }
             if task.acknowledged_at.is_none() {
                 span { class: "rounded bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary",
@@ -57,7 +119,58 @@ fn TaskRow(task: ActivityRow, focus: Option<String>, language: Language) -> Elem
 }
 
 #[component]
-fn ResourceRow(resource: FileRow, focus: Option<String>, on_open: EventHandler<String>) -> Element {
+fn TopicTasks(topic: TopicGroup, focus: Option<String>, language: Language) -> Element {
+    let heading = format!("topic-{}", topic.id.as_deref().unwrap_or("other"));
+
+    rsx! {
+        section { class: "flex flex-col gap-1", aria_labelledby: "{heading}",
+            h4 { id: "{heading}", class: "text-xs font-medium text-muted-foreground",
+                "{topic.label}"
+            }
+            ul { class: "flex flex-col divide-y divide-border rounded-lg border border-border",
+                for task in topic.tasks {
+                    TaskRow {
+                        key: "{task.id}",
+                        task,
+                        focus: focus.clone(),
+                        language,
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// PDFs and images open in a viewer; other types only offer "Open".
+pub fn previewable(mimetype: Option<&str>) -> bool {
+    matches!(mimetype, Some(kind) if kind == "application/pdf" || kind.starts_with("image/"))
+}
+
+/// A downloaded copy opens with the system viewer; anything else, or a copy
+/// deleted by hand, opens in the authenticated in-app window. Returns `false`
+/// when the local copy was missing, so the caller can reload the detail.
+pub async fn preview_file(api: &Api, toasts: &dyn ToastSink, file: &FileRow) -> bool {
+    if file.local_path.is_some() {
+        match api.open_downloaded(&file.id).await {
+            Ok(()) => return true,
+            Err(error) => {
+                toasts.push(Toast::new(ToastKind::Error, t(error.key())));
+                open_in_app(api, toasts, &file.url).await;
+                return false;
+            }
+        }
+    }
+    open_in_app(api, toasts, &file.url).await;
+    true
+}
+
+#[component]
+fn ResourceRow(
+    resource: FileRow,
+    focus: Option<String>,
+    on_open: EventHandler<String>,
+    on_preview: EventHandler<FileRow>,
+) -> Element {
     let focused = focus.as_deref() == Some(resource.id.as_str());
     let class = if focused {
         "flex flex-wrap items-center gap-3 p-3 text-sm bg-primary/5"
@@ -65,6 +178,8 @@ fn ResourceRow(resource: FileRow, focus: Option<String>, on_open: EventHandler<S
         "flex flex-wrap items-center gap-3 p-3 text-sm"
     };
     let url = resource.url.clone();
+    let preview = previewable(resource.mimetype.as_deref()).then(|| resource.clone());
+    let preview_label = format!("{} {}", t("courseDetail.preview"), resource.name);
 
     rsx! {
         li {
@@ -72,6 +187,15 @@ fn ResourceRow(resource: FileRow, focus: Option<String>, on_open: EventHandler<S
             aria_current: focused.then_some("true"),
             class,
             span { class: "min-w-0 flex-1 truncate", "{resource.name}" }
+            if let Some(file) = preview {
+                Button {
+                    size: ButtonSize::Sm,
+                    variant: ButtonVariant::Ghost,
+                    aria_label: preview_label,
+                    onclick: move |_| on_preview.call(file.clone()),
+                    "{t(\"courseDetail.preview\")}"
+                }
+            }
             Button {
                 size: ButtonSize::Sm,
                 variant: ButtonVariant::Ghost,
@@ -115,6 +239,7 @@ pub fn CourseDetailView(
     detail: CourseDetailDto,
     #[props(default)] focus: Option<String>,
     on_open: EventHandler<String>,
+    #[props(default)] on_preview: EventHandler<FileRow>,
 ) -> Element {
     let language = active_language();
 
@@ -126,6 +251,7 @@ pub fn CourseDetailView(
 
     let CourseDetailDto {
         group,
+        topics,
         tasks,
         resources,
         grades,
@@ -148,14 +274,12 @@ pub fn CourseDetailView(
                 if tasks.is_empty() {
                     EmptyNote { "{t(\"courseDetail.noTasks\")}" }
                 } else {
-                    ul { class: "flex flex-col divide-y divide-border rounded-lg border border-border",
-                        for task in tasks {
-                            TaskRow {
-                                key: "{task.id}",
-                                task,
-                                focus: focus.clone(),
-                                language,
-                            }
+                    for topic in group_tasks(&topics, tasks) {
+                        TopicTasks {
+                            key: "{topic.id.clone().unwrap_or_default()}",
+                            topic,
+                            focus: focus.clone(),
+                            language,
                         }
                     }
                 }
@@ -173,6 +297,7 @@ pub fn CourseDetailView(
                                 resource,
                                 focus: focus.clone(),
                                 on_open,
+                                on_preview,
                             }
                         }
                     }
@@ -254,9 +379,25 @@ pub fn CourseDetailScreen(group_id: String, focus: Option<String>) -> Element {
         }
     };
 
+    let on_preview = {
+        let api = api.clone();
+        let toasts = app.toasts.clone();
+        let mut data_version = app.data_version;
+        move |file: FileRow| {
+            let api = api.clone();
+            let toasts = toasts.clone();
+            spawn_future(async move {
+                if !preview_file(&api, &toasts, &file).await {
+                    let next = (*data_version.peek()).wrapping_add(1);
+                    data_version.set(next);
+                }
+            });
+        }
+    };
+
     let body = match state {
         Some(Ok(detail)) => rsx! {
-            CourseDetailView { detail, focus, on_open }
+            CourseDetailView { detail, focus, on_open, on_preview }
         },
         Some(Err(error)) => {
             rsx! { ErrorNote { kind: error.kind, on_retry: move |_| course.restart() } }

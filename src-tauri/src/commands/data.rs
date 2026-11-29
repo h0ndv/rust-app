@@ -372,6 +372,14 @@ pub async fn get_course(state: State<'_, AppState>, group_id: String) -> Cmd<Cou
 pub fn to_contract(detail: crate::db::repo::CourseDetailDto) -> CourseDetailDto {
     CourseDetailDto {
         group: detail.group,
+        topics: detail
+            .topics
+            .into_iter()
+            .map(|row| contracts::TopicDto {
+                id: row.id,
+                name: row.name,
+            })
+            .collect(),
         tasks: detail
             .tasks
             .into_iter()
@@ -383,6 +391,7 @@ pub fn to_contract(detail: crate::db::repo::CourseDetailDto) -> CourseDetailDto 
                 due_at: row.due_at,
                 url: row.url,
                 acknowledged_at: row.acknowledged_at,
+                section_id: row.section_id,
             })
             .collect(),
         resources: detail
@@ -826,6 +835,7 @@ mod tests {
                 name: "Calculo I".into(),
                 sections: Vec::new(),
             },
+            topics: Vec::new(),
             tasks: vec![Activity {
                 id: "task-1".into(),
                 course_id: "course-1".into(),
@@ -878,6 +888,7 @@ mod tests {
                 source: "banner".into(),
                 raw_json: Some("{}".into()),
             }],
+            components: Vec::new(),
             schedule: vec![ScheduleEvent {
                 id: "slot-1".into(),
                 course_id: Some("course-1".into()),
@@ -918,10 +929,10 @@ mod tests {
         );
         assert_eq!(parsed.grades[0].grade, Some(5.5));
         assert_eq!(parsed.schedule[0].day_of_week, Some(2));
+        assert_eq!(parsed.tasks[0].section_id.as_deref(), Some("section-1"));
 
         for hidden in [
             "course_id",
-            "section_id",
             "submitted",
             "description",
             "sha256",

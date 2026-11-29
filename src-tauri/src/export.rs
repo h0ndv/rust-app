@@ -4,8 +4,8 @@ use sqlx::SqlitePool;
 use std::path::{Path, PathBuf};
 
 use crate::db::models::{
-    Activity, Announcement, Course, CourseGroup, FileItem, GradeGpa, GradeItem, GradeTotal,
-    ScheduleEvent, Section, SourceStatus,
+    Activity, Announcement, Course, CourseGroup, FileItem, GradeComponent, GradeGpa, GradeItem,
+    GradeTotal, ScheduleEvent, Section, SourceStatus,
 };
 use crate::error::AppError;
 
@@ -29,6 +29,7 @@ pub struct Snapshot {
     pub files: Vec<FileItem>,
     pub announcements: Vec<Announcement>,
     pub grade_items: Vec<GradeItem>,
+    pub grade_components: Vec<GradeComponent>,
     pub grade_totals: Vec<GradeTotal>,
     pub grade_gpa: Vec<GradeGpa>,
     pub schedule_events: Vec<ScheduleEvent>,
@@ -50,6 +51,11 @@ pub async fn snapshot(pool: &SqlitePool) -> Result<Snapshot, AppError> {
     let files = rows(&mut transaction, "SELECT * FROM files ORDER BY id").await?;
     let announcements = rows(&mut transaction, "SELECT * FROM announcements ORDER BY id").await?;
     let grade_items = rows(&mut transaction, "SELECT * FROM grade_items ORDER BY id").await?;
+    let grade_components = rows(
+        &mut transaction,
+        "SELECT * FROM grade_components ORDER BY course_id, crn, position",
+    )
+    .await?;
     let grade_totals = rows(
         &mut transaction,
         "SELECT * FROM grade_totals ORDER BY course_id, term",
@@ -89,6 +95,7 @@ pub async fn snapshot(pool: &SqlitePool) -> Result<Snapshot, AppError> {
         files,
         announcements,
         grade_items,
+        grade_components,
         grade_totals,
         grade_gpa,
         schedule_events,

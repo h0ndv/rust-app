@@ -48,6 +48,7 @@ async fn snapshot_contains_the_durable_tables() {
         "files",
         "announcements",
         "grade_items",
+        "grade_components",
         "grade_totals",
         "grade_gpa",
         "schedule_events",

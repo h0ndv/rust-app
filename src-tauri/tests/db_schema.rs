@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use rust_app_lib::db::models::{Activity, Course, GradeGpa};
+use rust_app_lib::db::models::{Activity, Course, GradeComponent, GradeGpa};
 use rust_app_lib::db::repo::Repo;
 use rust_app_lib::db::{connect, migrate};
 
@@ -131,6 +131,7 @@ async fn creates_all_tables() {
         "course_links",
         "search_index",
         "recent_searches",
+        "grade_components",
     ] {
         let exists: i64 =
             sqlx::query_scalar("SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?")
@@ -357,4 +358,88 @@ async fn file_database_uses_wal_normal_synchronous_and_size_limit() {
 
     pool.close().await;
     std::fs::remove_dir_all(&dir).ok();
+}
+
+fn component(id: &str, course: &str, grade: Option<f64>) -> GradeComponent {
+    GradeComponent {
+        id: format!("banner:202620:10335:{id}"),
+        course_id: course.into(),
+        term: "202620".into(),
+        crn: "10335".into(),
+        parent_id: None,
+        title: format!("Component {id}"),
+        weight: Some(30.0),
+        score: None,
+        max_score: None,
+        grade,
+        percentage: None,
+        must_pass: None,
+        stage: None,
+        position: 0,
+        updated_at: None,
+    }
+}
+
+async fn component_ids(pool: &sqlx::SqlitePool) -> Vec<String> {
+    sqlx::query_scalar("SELECT id FROM grade_components ORDER BY id")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn replacing_components_drops_the_ones_banner_removed() {
+    let pool = test_pool().await;
+    let repo = Repo::new(pool.clone());
+
+    repo.replace_grade_components(
+        "c1",
+        "202620",
+        "10335",
+        &[component("a", "c1", None), component("b", "c1", None)],
+    )
+    .await
+    .unwrap();
+    repo.replace_grade_components("c1", "202620", "10335", &[component("a", "c1", None)])
+        .await
+        .unwrap();
+
+    assert_eq!(component_ids(&pool).await, ["banner:202620:10335:a"]);
+}
+
+#[tokio::test]
+async fn replacing_one_course_leaves_the_others_alone() {
+    let pool = test_pool().await;
+    let repo = Repo::new(pool.clone());
+
+    repo.replace_grade_components("c1", "202620", "10335", &[component("a", "c1", None)])
+        .await
+        .unwrap();
+    let mut other = component("z", "c2", None);
+    other.id = "banner:202620:20000:z".into();
+    other.crn = "20000".into();
+    repo.replace_grade_components("c2", "202620", "20000", &[other])
+        .await
+        .unwrap();
+
+    assert_eq!(
+        component_ids(&pool).await,
+        ["banner:202620:10335:a", "banner:202620:20000:z"]
+    );
+}
+
+#[tokio::test]
+async fn a_zero_grade_round_trips() {
+    let pool = test_pool().await;
+    let repo = Repo::new(pool.clone());
+
+    repo.replace_grade_components("c1", "202620", "10335", &[component("a", "c1", Some(0.0))])
+        .await
+        .unwrap();
+
+    let grade: Option<f64> = sqlx::query_scalar("SELECT grade FROM grade_components")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(grade, Some(0.0));
 }

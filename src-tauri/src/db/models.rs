@@ -90,6 +90,25 @@ pub struct GradeItem {
     pub raw_json: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, sqlx::FromRow)]
+pub struct GradeComponent {
+    pub id: String,
+    pub course_id: String,
+    pub term: String,
+    pub crn: String,
+    pub parent_id: Option<String>,
+    pub title: String,
+    pub weight: Option<f64>,
+    pub score: Option<f64>,
+    pub max_score: Option<f64>,
+    pub grade: Option<f64>,
+    pub percentage: Option<f64>,
+    pub must_pass: Option<bool>,
+    pub stage: Option<String>,
+    pub position: i64,
+    pub updated_at: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct GradeTotal {
     pub course_id: String,
