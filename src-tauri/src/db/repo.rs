@@ -4,8 +4,8 @@ use serde::Serialize;
 use sqlx::SqlitePool;
 
 use crate::db::models::{
-    Activity, Announcement, Course, CourseGroup, FileItem, GradeItem, GradeTotal, ScheduleEvent,
-    Section, SourceStatus, SyncRun,
+    Activity, Announcement, Course, CourseGroup, FileItem, GradeGpa, GradeItem, GradeTotal,
+    ScheduleEvent, Section, SourceStatus, SyncRun,
 };
 use crate::error::AppError;
 
@@ -470,6 +470,38 @@ impl Repo {
         .await
         .map_err(|e| AppError::Internal(format!("could not save the total: {e}")))
         .map(|_| ())
+    }
+
+    pub async fn upsert_gpa(&self, gpa: &GradeGpa) -> Result<(), AppError> {
+        sqlx::query(
+            "INSERT INTO grade_gpa (term, selected_term, cumulative, source, updated_at)
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT(term) DO UPDATE SET
+                selected_term = excluded.selected_term,
+                cumulative = excluded.cumulative,
+                source = excluded.source,
+                updated_at = excluded.updated_at",
+        )
+        .bind(&gpa.term)
+        .bind(gpa.selected_term)
+        .bind(gpa.cumulative)
+        .bind(&gpa.source)
+        .bind(&gpa.updated_at)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| AppError::Internal(format!("could not save the GPA: {e}")))
+        .map(|_| ())
+    }
+
+    /// The term GPA the interface shows. `None` means Banner has not published
+    /// one for that term; it is not an error and it is never a Moodle average.
+    pub async fn gpa_for(&self, term: &str) -> Result<Option<f64>, AppError> {
+        sqlx::query_scalar::<_, Option<f64>>("SELECT selected_term FROM grade_gpa WHERE term = ?")
+            .bind(term)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|e| AppError::Internal(format!("could not read the GPA: {e}")))
+            .map(Option::flatten)
     }
 
     pub async fn upsert_schedule_event(&self, event: &ScheduleEvent) -> Result<(), AppError> {

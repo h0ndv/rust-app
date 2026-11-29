@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use async_trait::async_trait;
 
 use rust_app_lib::auth::Source;
-use rust_app_lib::banner::models::{BannerGrade, BannerOption};
-use rust_app_lib::db::models::{Course, CourseGroup};
+use rust_app_lib::banner::models::{BannerGrade, BannerOption, TermGpa};
+use rust_app_lib::db::models::{Course, CourseGroup, GradeGpa};
 use rust_app_lib::db::repo::Repo;
 use rust_app_lib::db::{connect, migrate};
 use rust_app_lib::ellucian::models::{EllucianClass, InstructionalEvent};
@@ -150,7 +150,36 @@ impl EllucianSource for FakeEllucian {
     }
 }
 
-struct FakeBanner;
+#[derive(Clone, Copy)]
+enum GpaAnswer {
+    Published,
+    Missing,
+    Failing,
+}
+
+struct FakeBanner {
+    gpa_answer: GpaAnswer,
+}
+
+impl FakeBanner {
+    fn published() -> Self {
+        Self {
+            gpa_answer: GpaAnswer::Published,
+        }
+    }
+
+    fn missing() -> Self {
+        Self {
+            gpa_answer: GpaAnswer::Missing,
+        }
+    }
+
+    fn failing() -> Self {
+        Self {
+            gpa_answer: GpaAnswer::Failing,
+        }
+    }
+}
 
 #[async_trait]
 impl BannerSource for FakeBanner {
@@ -194,9 +223,31 @@ impl BannerSource for FakeBanner {
             level: "02".into(),
         }])
     }
+
+    async fn gpa(&self, _term: &str) -> Result<TermGpa, AppError> {
+        match self.gpa_answer {
+            GpaAnswer::Published => Ok(TermGpa {
+                selected_term: Some(5.9),
+                cumulative: Some(5.7),
+            }),
+            GpaAnswer::Missing => Err(AppError::NotFound),
+            GpaAnswer::Failing => Err(AppError::Network("offline".into())),
+        }
+    }
 }
 
 async fn test_state_with_moodle(moodle: Arc<dyn MoodleSource>) -> AppState {
+    test_state_with_sources(moodle, Arc::new(FakeBanner::published())).await
+}
+
+async fn test_state_with_banner(banner: Arc<dyn BannerSource>) -> AppState {
+    test_state_with_sources(Arc::new(FakeMoodle::default()), banner).await
+}
+
+async fn test_state_with_sources(
+    moodle: Arc<dyn MoodleSource>,
+    banner: Arc<dyn BannerSource>,
+) -> AppState {
     let pool = connect(Path::new(":memory:")).await.unwrap();
     migrate(&pool).await.unwrap();
     let repo = Repo::new(pool.clone());
@@ -204,7 +255,7 @@ async fn test_state_with_moodle(moodle: Arc<dyn MoodleSource>) -> AppState {
     let deps = SyncDeps {
         moodle,
         ellucian: Arc::new(FakeEllucian),
-        banner: Arc::new(FakeBanner),
+        banner,
         repo: repo.clone(),
         limiter: Arc::new(RateLimiter::new(6, 600)),
         emitter: None,
@@ -464,4 +515,47 @@ fn file_name_is_safe() {
     let safe = safe_name(&long);
     assert_eq!(safe.chars().count(), 120);
     assert!(safe.ends_with(".pdf"));
+}
+
+#[tokio::test]
+async fn full_run_saves_the_term_gpa() {
+    let state = test_state().await;
+    let run = state.sync.run(SyncTrigger::Manual).await.unwrap();
+
+    assert_eq!(run.status, SyncStatusKind::Ok);
+    assert_eq!(
+        state.repo.gpa_for("202620").await.unwrap(),
+        Some(5.9),
+        "the selected-term GPA is persisted"
+    );
+    assert_eq!(
+        state.repo.gpa_for("202610").await.unwrap(),
+        None,
+        "another term has no GPA"
+    );
+}
+
+#[tokio::test]
+async fn a_missing_gpa_does_not_fail_the_run() {
+    let state = test_state_with_banner(Arc::new(FakeBanner::missing())).await;
+    let run = state.sync.run(SyncTrigger::Manual).await.unwrap();
+
+    assert_eq!(run.status, SyncStatusKind::Ok);
+    assert_eq!(state.repo.gpa_for("202620").await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn a_gpa_error_marks_the_run_partial_and_keeps_the_grades() {
+    let state = test_state_with_banner(Arc::new(FakeBanner::failing())).await;
+    let run = state.sync.run(SyncTrigger::Manual).await.unwrap();
+
+    assert_eq!(run.status, SyncStatusKind::Partial);
+
+    let grades: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM grade_items WHERE source = 'banner'")
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+    assert_eq!(grades, 1, "the grades still land");
+    assert_eq!(state.repo.gpa_for("202620").await.unwrap(), None);
 }

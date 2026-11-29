@@ -449,6 +449,8 @@ pub async fn list_grades(state: State<'_, AppState>, term: Option<String>) -> Cm
     .await
     .map_err(fail)?;
 
+    let gpa = state.repo.gpa_for(&selected).await?;
+
     Ok(GradesDto {
         term: selected,
         terms,
@@ -471,7 +473,7 @@ pub async fn list_grades(state: State<'_, AppState>, term: Option<String>) -> Cm
                 source: row.source,
             })
             .collect(),
-        gpa: None,
+        gpa,
     })
 }
 

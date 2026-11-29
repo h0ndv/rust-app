@@ -23,6 +23,13 @@ async fn snapshot_contains_the_durable_tables() {
         .execute(&pool)
         .await
         .unwrap();
+    sqlx::query(
+        "INSERT INTO grade_gpa (term, selected_term, cumulative, source)
+         VALUES ('202620', 5.9, 5.7, 'banner')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
 
     let snapshot = rust_app_lib::export::snapshot(&pool).await.unwrap();
     let json: serde_json::Value =
@@ -32,6 +39,7 @@ async fn snapshot_contains_the_durable_tables() {
     assert_eq!(json["course_groups"][0]["name"], "Mineria");
     assert_eq!(json["courses"][0]["fullname"], "Mineria de Datos");
     assert_eq!(json["settings"][0]["key"], "theme");
+    assert_eq!(json["grade_gpa"][0]["term"], "202620");
     for key in [
         "course_groups",
         "courses",
@@ -41,6 +49,7 @@ async fn snapshot_contains_the_durable_tables() {
         "announcements",
         "grade_items",
         "grade_totals",
+        "grade_gpa",
         "schedule_events",
         "settings",
         "source_status",

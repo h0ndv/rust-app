@@ -12,7 +12,7 @@ use crate::auth::Source;
 use crate::banner::models::BannerGrade;
 use crate::db::linking::{course_groups, course_rows, link_courses, shortname_term};
 use crate::db::models::{
-    Activity, Announcement, FileItem, GradeItem, GradeTotal, ScheduleEvent, SourceStatus,
+    Activity, Announcement, FileItem, GradeGpa, GradeItem, GradeTotal, ScheduleEvent, SourceStatus,
 };
 use crate::ellucian::models::{EllucianClass, InstructionalEvent};
 use crate::error::AppError;
@@ -307,7 +307,7 @@ impl SyncOrchestrator {
         if let Err(error) = self.forced(Source::Banner) {
             errors.push(format!("banner: {error}"));
         } else {
-            match self.fetch_banner_grades().await {
+            match self.fetch_banner_grades(&mut errors).await {
                 Ok(grades) => {
                     banner_grades = grades;
                     successes += 1;
@@ -658,7 +658,10 @@ impl SyncOrchestrator {
         Ok(())
     }
 
-    async fn fetch_banner_grades(&self) -> Result<Vec<BannerGrade>, AppError> {
+    async fn fetch_banner_grades(
+        &self,
+        errors: &mut Vec<String>,
+    ) -> Result<Vec<BannerGrade>, AppError> {
         let periods = self.deps.banner.periods().await?;
         let term = periods
             .iter()
@@ -672,7 +675,32 @@ impl SyncOrchestrator {
             .map(|level| level.code.clone())
             .unwrap_or_else(|| "02".to_string());
 
-        self.deps.banner.grades(&term, &level).await
+        let grades = self.deps.banner.grades(&term, &level).await?;
+        self.persist_gpa(&term, errors).await;
+
+        Ok(grades)
+    }
+
+    /// Banner answers `NotFound` when no GPA is published yet; that is not a
+    /// sync failure and it leaves the previous row untouched.
+    async fn persist_gpa(&self, term: &str, errors: &mut Vec<String>) {
+        match self.deps.banner.gpa(term).await {
+            Ok(gpa) => {
+                let row = GradeGpa {
+                    term: term.to_string(),
+                    selected_term: gpa.selected_term,
+                    cumulative: gpa.cumulative,
+                    source: "banner".into(),
+                    updated_at: Some(Utc::now().to_rfc3339()),
+                };
+
+                if let Err(error) = self.deps.repo.upsert_gpa(&row).await {
+                    errors.push(format!("gpa: {error}"));
+                }
+            }
+            Err(AppError::NotFound) => {}
+            Err(error) => errors.push(format!("banner gpa: {error}")),
+        }
     }
 
     async fn persist_grades(

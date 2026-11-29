@@ -100,6 +100,17 @@ pub struct GradeTotal {
     pub updated_at: Option<String>,
 }
 
+/// Banner publishes one GPA per term: the selected term and the cumulative
+/// one. Moodle has no equivalent, so this row is only ever written by Banner.
+#[derive(Debug, Clone, PartialEq, sqlx::FromRow, Serialize, Deserialize)]
+pub struct GradeGpa {
+    pub term: String,
+    pub selected_term: Option<f64>,
+    pub cumulative: Option<f64>,
+    pub source: String,
+    pub updated_at: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct ScheduleEvent {
     pub id: String,

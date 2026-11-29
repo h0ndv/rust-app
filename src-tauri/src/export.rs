@@ -4,8 +4,8 @@ use sqlx::SqlitePool;
 use std::path::{Path, PathBuf};
 
 use crate::db::models::{
-    Activity, Announcement, Course, CourseGroup, FileItem, GradeItem, GradeTotal, ScheduleEvent,
-    Section, SourceStatus,
+    Activity, Announcement, Course, CourseGroup, FileItem, GradeGpa, GradeItem, GradeTotal,
+    ScheduleEvent, Section, SourceStatus,
 };
 use crate::error::AppError;
 
@@ -27,6 +27,7 @@ pub struct Snapshot {
     pub announcements: Vec<Announcement>,
     pub grade_items: Vec<GradeItem>,
     pub grade_totals: Vec<GradeTotal>,
+    pub grade_gpa: Vec<GradeGpa>,
     pub schedule_events: Vec<ScheduleEvent>,
     pub settings: Vec<Setting>,
     pub source_status: Vec<SourceStatus>,
@@ -51,6 +52,7 @@ pub async fn snapshot(pool: &SqlitePool) -> Result<Snapshot, AppError> {
         "SELECT * FROM grade_totals ORDER BY course_id, term",
     )
     .await?;
+    let grade_gpa = rows(&mut transaction, "SELECT * FROM grade_gpa ORDER BY term").await?;
     let schedule_events = rows(
         &mut transaction,
         "SELECT * FROM schedule_events ORDER BY id",
@@ -85,6 +87,7 @@ pub async fn snapshot(pool: &SqlitePool) -> Result<Snapshot, AppError> {
         announcements,
         grade_items,
         grade_totals,
+        grade_gpa,
         schedule_events,
         settings,
         source_status,

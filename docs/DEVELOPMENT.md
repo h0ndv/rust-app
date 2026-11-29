@@ -39,7 +39,7 @@ Stop `tauri dev` before running `cargo test`: both write to the same target dire
 | `dx bundle --release`                                          | Bundle copied to `dist/public`               |
 | `cargo tauri build`                                            | Installers under `target/release/bundle`     |
 | `cargo test -p rust-app-ui`                                   | 200 interface tests                          |
-| `cd src-tauri; cargo test`                                    | 113 backend tests                            |
+| `cd src-tauri; cargo test`                                    | 117 backend tests                            |
 | `cargo test -p rust-app-contracts`                            | 8 wire-format tests                          |
 | `cargo test -p rust-app-ui --test e2e -- --ignored`           | Windows WebDriver smoke (needs tooling)      |
 | `wasm-pack test --headless --chrome --test wasm_smoke --features web` | Browser smoke for the Dioxus runtime |
@@ -87,7 +87,7 @@ All green. A failing test you did not cause still gets reported by name.
   `TauriTransport` only compiles for `wasm32`.
 - `crates/contracts/tests/wire.rs` pins the JSON shape shared by both sides.
 
-Current totals: 200 interface tests, 113 backend tests and 8 contract tests.
+Current totals: 200 interface tests, 117 backend tests and 8 contract tests.
 
 ## 7. Conventions
 
@@ -150,6 +150,10 @@ English/Spanish interface and the persisted settings.
 a percentage bar, offers Retry after a failure, opens the local file with the default
 application and opens the downloads folder from Settings.
 
+**Grades:** the Banner term GPA is fetched on every sync, stored in `grade_gpa` (one row
+per term), included in the export and shown on the Grades screen. A term without a
+published GPA is not an error and never falls back to a Moodle average.
+
 **Missing:** the manual checklist in §11 on a clean machine. The automated layer passes,
 including the wasm smoke; only the WebDriver e2e still needs its drivers.
 
@@ -173,7 +177,7 @@ Checked on 2026-11-28 on the development machine; the smoke rows keep their
 | ------------------------ | ------------------------------------------------------------------------ | ------------------------- |
 | Formatting               | `cargo fmt --all --check`                                                | pass                      |
 | Interface                | `cargo test -p rust-app-ui`                                              | 200 passed, 1 ignored     |
-| Backend                  | `cargo test -p rust-app`                                                 | 113 passed                |
+| Backend                  | `cargo test -p rust-app`                                                 | 117 passed                |
 | Contracts                | `cargo test -p rust-app-contracts`                                       | 8 passed                  |
 | Lints                    | `cargo clippy --workspace --all-targets`                                 | pass, no warnings         |
 | Wasm build               | `cargo check -p rust-app-ui --target wasm32-unknown-unknown --features web` | pass                   |

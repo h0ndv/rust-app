@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use rust_app_lib::db::models::{Activity, Course};
+use rust_app_lib::db::models::{Activity, Course, GradeGpa};
 use rust_app_lib::db::repo::Repo;
 use rust_app_lib::db::{connect, migrate};
 
@@ -121,6 +121,7 @@ async fn creates_all_tables() {
         "files",
         "grade_items",
         "grade_totals",
+        "grade_gpa",
         "schedule_events",
         "announcements",
         "sync_runs",
@@ -144,6 +145,45 @@ async fn creates_all_tables() {
 async fn schema_can_be_applied_twice() {
     let pool = test_pool().await;
     migrate(&pool).await.unwrap();
+}
+
+#[tokio::test]
+async fn the_term_gpa_round_trips_and_overwrites() {
+    let pool = test_pool().await;
+    let repo = Repo::new(pool.clone());
+
+    assert_eq!(repo.gpa_for("202620").await.unwrap(), None);
+
+    repo.upsert_gpa(&GradeGpa {
+        term: "202620".into(),
+        selected_term: Some(5.8),
+        cumulative: Some(5.6),
+        source: "banner".into(),
+        updated_at: Some("2026-11-28T10:00:00Z".into()),
+    })
+    .await
+    .unwrap();
+    assert_eq!(repo.gpa_for("202620").await.unwrap(), Some(5.8));
+
+    repo.upsert_gpa(&GradeGpa {
+        term: "202620".into(),
+        selected_term: Some(6.0),
+        cumulative: Some(5.9),
+        source: "banner".into(),
+        updated_at: Some("2026-11-29T10:00:00Z".into()),
+    })
+    .await
+    .unwrap();
+
+    assert_eq!(repo.gpa_for("202620").await.unwrap(), Some(6.0));
+    assert_eq!(repo.gpa_for("202610").await.unwrap(), None);
+
+    let cumulative: Option<f64> =
+        sqlx::query_scalar("SELECT cumulative FROM grade_gpa WHERE term = '202620'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(cumulative, Some(5.9), "the cumulative value is kept too");
 }
 
 #[tokio::test]

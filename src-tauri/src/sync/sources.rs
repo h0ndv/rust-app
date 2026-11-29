@@ -5,7 +5,7 @@ use async_trait::async_trait;
 
 use crate::auth::{SessionManager, Source};
 use crate::banner::BannerClient;
-use crate::banner::models::{BannerGrade, BannerOption};
+use crate::banner::models::{BannerGrade, BannerOption, TermGpa};
 use crate::db::repo::Repo;
 use crate::ellucian::EllucianClient;
 use crate::ellucian::models::{EllucianClass, InstructionalEvent};
@@ -74,6 +74,13 @@ pub trait BannerSource: Send + Sync {
     async fn periods(&self) -> Result<Vec<BannerOption>, AppError>;
     async fn levels(&self, term: &str) -> Result<Vec<BannerOption>, AppError>;
     async fn grades(&self, term: &str, level: &str) -> Result<Vec<BannerGrade>, AppError>;
+
+    /// The term GPA. A term with nothing published answers `NotFound`, which
+    /// the orchestrator treats as "leave the stored value alone".
+    async fn gpa(&self, term: &str) -> Result<TermGpa, AppError> {
+        let _ = term;
+        Err(AppError::NotFound)
+    }
 }
 
 pub struct SyncDeps {
@@ -202,5 +209,9 @@ impl BannerSource for LiveSources {
 
     async fn grades(&self, term: &str, level: &str) -> Result<Vec<BannerGrade>, AppError> {
         self.banner.courses(term, level, "-2").await
+    }
+
+    async fn gpa(&self, term: &str) -> Result<TermGpa, AppError> {
+        self.banner.gpa(term).await
     }
 }
