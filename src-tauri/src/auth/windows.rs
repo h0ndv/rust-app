@@ -56,6 +56,17 @@ async fn wait_until_ready(window: &WebviewWindow, source: Source) -> Result<(), 
             )));
         }
 
+        // The SSO page may close the login window when it finishes; the
+        // cookies are already in the shared profile, so let the caller decide
+        // with a health check instead of failing here.
+        if window
+            .app_handle()
+            .get_webview_window(AUTH_WINDOW)
+            .is_none()
+        {
+            return Ok(());
+        }
+
         let current = window
             .url()
             .map_err(|e| AppError::Internal(format!("could not read the URL: {e}")))?;

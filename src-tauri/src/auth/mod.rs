@@ -149,6 +149,14 @@ impl SessionManager {
         self.app.clone()
     }
 
+    /// Cookies live in the WebView2 profile, shared by every window. The auth
+    /// window is destroyed after each source, and Tauri panics with `RecvError`
+    /// when `cookies_for_url` targets a dead webview, so reads always go
+    /// through the main window first.
+    fn cookie_window_order() -> [&'static str; 2] {
+        [MAIN_WINDOW, AUTH_WINDOW]
+    }
+
     pub async fn connect_all(&self) -> Result<SessionState, AppError> {
         let mut failed = 0usize;
 
@@ -212,7 +220,7 @@ impl SessionManager {
         let window = windows::open_auth_window(&self.app, source).await?;
 
         let result = async {
-            let header = cookies::header_for(&window, source.cookie_url()).await?;
+            let header = self.cookie_header(source).await?;
             if header.is_empty() {
                 return Err(AppError::Unauthorized);
             }
@@ -230,9 +238,9 @@ impl SessionManager {
     }
 
     fn window(&self) -> Result<WebviewWindow, AppError> {
-        self.app
-            .get_webview_window(AUTH_WINDOW)
-            .or_else(|| self.app.get_webview_window(MAIN_WINDOW))
+        Self::cookie_window_order()
+            .into_iter()
+            .find_map(|label| self.app.get_webview_window(label))
             .ok_or_else(|| AppError::Internal("no window available to read cookies".into()))
     }
 
@@ -311,5 +319,18 @@ impl SessionManager {
                 tracing::debug!(?state, "session check");
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cookie_reads_prefer_the_main_window() {
+        assert_eq!(
+            SessionManager::cookie_window_order(),
+            [MAIN_WINDOW, AUTH_WINDOW]
+        );
     }
 }
