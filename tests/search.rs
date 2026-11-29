@@ -166,6 +166,10 @@ fn the_filter_chips_mark_the_active_one() {
 
     assert_eq!(html.matches("<button").count(), SEARCH_FILTERS.len());
     assert!(html.contains("aria-pressed"), "html was {html}");
+    assert!(
+        html.contains("aria-label=\"Filter results\""),
+        "html was {html}"
+    );
     assert!(html.contains("Tasks"), "html was {html}");
     assert!(html.contains("bg-primary"), "html was {html}");
 }

@@ -1,6 +1,7 @@
 use contracts::{ActivityRow, CourseDetailDto, CourseSectionDto, FileRow, GradeRow, ScheduleRow};
 use dioxus::prelude::*;
 
+use crate::components::primitives::{Button, ButtonSize, ButtonVariant};
 use crate::components::{EmptyNote, ErrorNote, Loading, Screen};
 use crate::domain::{TASK_STATUS_KEY, TaskStatus, task_status};
 use crate::format::{format_date_local, format_grade};
@@ -71,9 +72,10 @@ fn ResourceRow(resource: FileRow, focus: Option<String>, on_open: EventHandler<S
             aria_current: focused.then_some("true"),
             class,
             span { class: "min-w-0 flex-1 truncate", "{resource.name}" }
-            button {
-                r#type: "button",
-                class: "text-xs text-primary underline-offset-4 hover:underline",
+            Button {
+                size: ButtonSize::Sm,
+                variant: ButtonVariant::Ghost,
+                class: "text-primary",
                 onclick: move |_| on_open.call(url.clone()),
                 "{t(\"common.open\")}"
             }
@@ -231,9 +233,10 @@ pub fn CourseDetailScreen(group_id: String, focus: Option<String>) -> Element {
     };
 
     let actions = rsx! {
-        button {
-            r#type: "button",
-            class: "text-sm text-primary underline-offset-4 hover:underline",
+        Button {
+            size: ButtonSize::Sm,
+            variant: ButtonVariant::Ghost,
+            class: "text-primary",
             onclick: move |_| navigator.go_back(),
             "{t(\"courseDetail.back\")}"
         }

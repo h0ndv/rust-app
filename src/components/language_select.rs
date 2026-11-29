@@ -15,7 +15,7 @@ pub fn LanguageSelect(
     rsx! {
         select {
             id: id,
-            class: "h-9 rounded-md border border-input bg-background px-2 text-sm {class}",
+            class: "h-9 rounded-md border border-input bg-background px-2 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none {class}",
             aria_label: aria_label,
             value: current.code(),
             onchange: move |event| on_change.call(resolve_language(&event.value())),

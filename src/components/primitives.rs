@@ -1,5 +1,7 @@
 use dioxus::prelude::*;
 
+use crate::i18n::t;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ButtonVariant {
     #[default]
@@ -20,26 +22,178 @@ impl ButtonVariant {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ButtonSize {
+    /// Square control for icon-only buttons.
+    Icon,
+    Sm,
+    #[default]
+    Md,
+}
+
+impl ButtonSize {
+    const fn class(self) -> &'static str {
+        match self {
+            Self::Icon => "size-8 p-0",
+            Self::Sm => "h-7 gap-1 px-2 text-xs",
+            Self::Md => "h-9 gap-2 px-3 text-sm",
+        }
+    }
+}
+
 #[component]
 pub fn Button(
     #[props(default)] variant: ButtonVariant,
+    #[props(default)] size: ButtonSize,
     #[props(default)] disabled: bool,
     #[props(default)] class: String,
+    #[props(default)] aria_label: Option<String>,
+    #[props(default)] aria_pressed: Option<String>,
+    #[props(default)] aria_expanded: Option<String>,
+    #[props(default)] title: Option<String>,
+    #[props(default)] html_type: Option<String>,
     #[props(default)] onclick: EventHandler<MouseEvent>,
     children: Element,
 ) -> Element {
     let classes = format!(
-        "inline-flex h-9 items-center justify-center gap-2 rounded-md px-3 text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-50 {} {class}",
-        variant.class()
+        "inline-flex items-center justify-center rounded-md font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 {} {} {class}",
+        variant.class(),
+        size.class()
     );
+    let html_type = html_type.unwrap_or_else(|| "button".to_string());
 
     rsx! {
         button {
-            r#type: "button",
+            r#type: html_type,
             class: classes,
             disabled,
+            aria_label,
+            aria_pressed,
+            aria_expanded,
+            title,
             onclick: move |event| onclick.call(event),
             {children}
+        }
+    }
+}
+
+/// A labelled text field. The label lives outside (`<label>` in the screen) or
+/// in `aria_label`; the input never ships without one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum InputKind {
+    #[default]
+    Text,
+    Number,
+}
+
+impl InputKind {
+    const fn attr(self) -> &'static str {
+        match self {
+            Self::Text => "text",
+            Self::Number => "number",
+        }
+    }
+}
+
+#[component]
+pub fn TextInput(
+    value: String,
+    oninput: EventHandler<String>,
+    #[props(default)] kind: InputKind,
+    #[props(default)] id: Option<String>,
+    #[props(default)] placeholder: Option<String>,
+    #[props(default)] aria_label: Option<String>,
+    #[props(default)] aria_keyshortcuts: Option<String>,
+    #[props(default)] min: Option<String>,
+    #[props(default)] class: String,
+) -> Element {
+    let classes = format!(
+        "h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none {class}"
+    );
+
+    rsx! {
+        input {
+            id,
+            r#type: kind.attr(),
+            class: classes,
+            value: "{value}",
+            placeholder,
+            aria_label,
+            aria_keyshortcuts,
+            min,
+            oninput: move |event| oninput.call(event.value()),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SelectOption {
+    pub value: String,
+    pub label: String,
+}
+
+#[component]
+pub fn Select(
+    value: String,
+    options: Vec<SelectOption>,
+    onchange: EventHandler<String>,
+    #[props(default)] aria_label: Option<String>,
+    #[props(default)] class: String,
+) -> Element {
+    let current = value.clone();
+    let classes = format!(
+        "h-9 rounded-md border border-input bg-background px-2 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none {class}"
+    );
+
+    rsx! {
+        select {
+            class: classes,
+            aria_label,
+            value: "{value}",
+            onchange: move |event| onchange.call(event.value()),
+            for option in options {
+                option {
+                    key: "{option.value}",
+                    value: "{option.value}",
+                    selected: option.value == current,
+                    "{option.label}"
+                }
+            }
+        }
+    }
+}
+
+#[component]
+pub fn Checkbox(
+    checked: bool,
+    label: String,
+    onchange: EventHandler<bool>,
+    #[props(default)] class: String,
+) -> Element {
+    let classes = format!("flex items-center gap-2 text-sm {class}");
+
+    rsx! {
+        label { class: classes,
+            input {
+                r#type: "checkbox",
+                class: "size-4 rounded border-input accent-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                checked,
+                onchange: move |event| onchange.call(event.checked()),
+            }
+            span { class: "font-medium", "{label}" }
+        }
+    }
+}
+
+/// First focusable element of the shell: lets a keyboard user jump over the
+/// sidebar straight to the screen.
+#[component]
+pub fn SkipLink() -> Element {
+    rsx! {
+        a {
+            href: "#main-content",
+            class: "sr-only focus:not-sr-only focus:absolute focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:text-sm focus:shadow-lg focus:ring-2 focus:ring-ring focus:outline-none",
+            "{t(\"a11y.skipToContent\")}"
         }
     }
 }

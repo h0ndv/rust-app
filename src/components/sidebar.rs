@@ -1,5 +1,6 @@
 use dioxus::prelude::*;
 
+use crate::components::primitives::{Button, ButtonSize, ButtonVariant};
 use crate::i18n::t;
 use crate::icons;
 use crate::router::Route;
@@ -85,9 +86,10 @@ pub fn Sidebar(collapsed: bool, current: Route, on_toggle: EventHandler<()>) -> 
                     },
                     "rust-app"
                 }
-                button {
-                    r#type: "button",
-                    class: "ml-auto inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
+                Button {
+                    size: ButtonSize::Icon,
+                    variant: ButtonVariant::Ghost,
+                    class: "ml-auto shrink-0 text-muted-foreground",
                     aria_label: if collapsed { t("shell.expand") } else { t("shell.collapse") },
                     aria_expanded: if collapsed { "false" } else { "true" },
                     title: if collapsed { t("shell.expand") } else { t("shell.collapse") },

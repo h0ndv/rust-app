@@ -2,6 +2,7 @@ use contracts::{NewsItemDto, NewsKind};
 use dioxus::prelude::*;
 
 use crate::api::Api;
+use crate::components::primitives::{Button, ButtonSize, ButtonVariant};
 use crate::components::{EmptyNote, ErrorNote, Loading, Screen};
 use crate::domain::{ITEM_KIND_KEY, ItemKind, item_kind};
 use crate::i18n::t;
@@ -83,9 +84,10 @@ pub fn NewsItemBody(
                 p { class: "text-sm text-muted-foreground", "{body}" }
             }
             div { class: "flex justify-end",
-                button {
-                    r#type: "button",
-                    class: "text-xs text-primary underline-offset-4 hover:underline disabled:opacity-50",
+                Button {
+                    size: ButtonSize::Sm,
+                    variant: ButtonVariant::Ghost,
+                    class: "text-primary",
                     disabled: busy,
                     onclick: move |_| on_acknowledge.call(acknowledge.clone()),
                     "{t(\"common.markRead\")}"

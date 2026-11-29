@@ -1,6 +1,7 @@
 use contracts::GradesDto;
 use dioxus::prelude::*;
 
+use crate::components::primitives::{Select, SelectOption};
 use crate::components::{EmptyNote, ErrorNote, Loading, Screen};
 use crate::format::format_grade;
 use crate::i18n::{Language, resolve_language, t};
@@ -28,11 +29,11 @@ pub fn GradesView(grades: GradesDto) -> Element {
                 if banner.is_empty() {
                     EmptyNote { "{t(\"grades.notPublishedYet\")}" }
                 } else {
-                    table { class: "w-full text-sm",
+                    table { class: "w-full text-sm", aria_label: t("grades.official"),
                         thead {
                             tr { class: "border-b border-border text-left text-xs tracking-wide text-muted-foreground uppercase",
-                                th { class: "py-2", "{t(\"grades.course\")}" }
-                                th { class: "py-2 text-right", "{t(\"grades.grade\")}" }
+                                th { scope: "col", class: "py-2", "{t(\"grades.course\")}" }
+                                th { scope: "col", class: "py-2 text-right", "{t(\"grades.grade\")}" }
                             }
                         }
                         tbody {
@@ -54,11 +55,11 @@ pub fn GradesView(grades: GradesDto) -> Element {
                 if moodle_totals.is_empty() {
                     EmptyNote { "{t(\"grades.notPublishedYet\")}" }
                 } else {
-                    table { class: "w-full text-sm",
+                    table { class: "w-full text-sm", aria_label: t("grades.moodleTotal"),
                         thead {
                             tr { class: "border-b border-border text-left text-xs tracking-wide text-muted-foreground uppercase",
-                                th { class: "py-2", "{t(\"grades.course\")}" }
-                                th { class: "py-2 text-right", "{t(\"grades.total\")}" }
+                                th { scope: "col", class: "py-2", "{t(\"grades.course\")}" }
+                                th { scope: "col", class: "py-2 text-right", "{t(\"grades.total\")}" }
                             }
                         }
                         tbody {
@@ -106,18 +107,17 @@ pub fn GradesScreen() -> Element {
             let terms = data.terms.clone();
 
             Some(rsx! {
-                select {
-                    class: "rounded-md border border-border bg-background px-3 py-1 text-sm",
-                    value: "{selected}",
-                    onchange: move |event| term.set(Some(event.value())),
-                    for item in terms {
-                        option {
-                            key: "{item}",
-                            value: "{item}",
-                            selected: item == selected,
-                            "{item}"
-                        }
-                    }
+                Select {
+                    value: selected,
+                    options: terms
+                        .into_iter()
+                        .map(|item| SelectOption {
+                            value: item.clone(),
+                            label: item,
+                        })
+                        .collect(),
+                    aria_label: t("grades.term"),
+                    onchange: move |value| term.set(Some(value)),
                 }
             })
         }

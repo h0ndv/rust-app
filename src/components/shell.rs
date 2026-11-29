@@ -2,7 +2,7 @@ use contracts::{RecoveryNoticeDto, SessionState, Source};
 use dioxus::prelude::*;
 
 use crate::components::primitives::{
-    Alert, AlertVariant, Badge, BadgeVariant, Button, ButtonVariant, Progress,
+    Alert, AlertVariant, Badge, BadgeVariant, Button, ButtonVariant, Progress, SkipLink,
 };
 use crate::components::sidebar::Sidebar;
 use crate::domain::{SyncState, source_label};
@@ -30,6 +30,9 @@ pub fn AppShell() -> Element {
     } = use_session();
     use_due_notifications();
     let online = use_online();
+    let screen = current.to_string();
+    let screen = screen.split('?').next().unwrap_or("/").to_string();
+    use_effect(use_reactive((&screen,), move |_| focus_main_content()));
 
     let running = view.state == SyncState::Running;
     let source = view.source.map(source_label);
@@ -47,6 +50,7 @@ pub fn AppShell() -> Element {
 
     rsx! {
         div { class: "min-h-svh bg-background text-foreground",
+            SkipLink {}
             Sidebar {
                 collapsed: is_collapsed,
                 current,
@@ -87,7 +91,11 @@ pub fn AppShell() -> Element {
                         }
                     }
                 }
-                main { class: "flex-1 overflow-auto p-6",
+                main {
+                    id: "main-content",
+                    tabindex: "-1",
+                    aria_label: t("a11y.mainContent"),
+                    class: "flex-1 overflow-auto p-6 focus:outline-none",
                     ConnectionBanner { online: online() }
                     SyncErrorList { errors: view.errors.clone() }
                     SessionBanner {
@@ -101,6 +109,26 @@ pub fn AppShell() -> Element {
         }
     }
 }
+
+/// Moves the focus to the content region after a screen change, so a keyboard
+/// or screen-reader user lands on the new page instead of the old link.
+#[cfg(target_arch = "wasm32")]
+fn focus_main_content() {
+    use js_sys::wasm_bindgen::JsCast;
+
+    let Some(main) = web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| document.get_element_by_id("main-content"))
+        .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
+    else {
+        return;
+    };
+
+    let _ = main.focus();
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn focus_main_content() {}
 
 fn clock_time(finished_at: &str) -> Option<String> {
     chrono::DateTime::parse_from_rfc3339(finished_at)

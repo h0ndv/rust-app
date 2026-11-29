@@ -4,6 +4,9 @@ use contracts::SettingsDto;
 use dioxus::prelude::*;
 
 use crate::api::Api;
+use crate::components::primitives::{
+    Button, ButtonSize, ButtonVariant, Checkbox, InputKind, Select, SelectOption, TextInput,
+};
 use crate::components::{ErrorNote, LanguageSelect, Loading, Screen, Toast, ToastKind, ToastSink};
 use crate::i18n::{Language, resolve_language, t, tn};
 use crate::notifications::ensure_notification_permission;
@@ -196,7 +199,13 @@ pub fn SettingsView(
     let theme_form = form.clone();
     let notifications_form = form.clone();
 
-    let input_class = "rounded-md border border-border bg-background px-3 py-2";
+    let theme_options: Vec<SelectOption> = THEMES
+        .iter()
+        .map(|(value, key)| SelectOption {
+            value: (*value).to_string(),
+            label: t(key),
+        })
+        .collect();
 
     rsx! {
         div { class: "flex max-w-md flex-col gap-4",
@@ -212,14 +221,12 @@ pub fn SettingsView(
 
             label { class: "flex flex-col gap-1 text-sm",
                 span { class: "font-medium", "{t(\"settings.syncInterval\")}" }
-                input {
-                    r#type: "number",
+                TextInput {
+                    kind: InputKind::Number,
                     min: "5",
-                    class: input_class,
-                    value: "{form.sync_interval_minutes}",
-                    oninput: move |event| {
-                        let minutes = event
-                            .value()
+                    value: form.sync_interval_minutes.to_string(),
+                    oninput: move |value: String| {
+                        let minutes = value
                             .parse()
                             .unwrap_or(interval_form.sync_interval_minutes);
                         let mut next = interval_form.clone();
@@ -231,22 +238,20 @@ pub fn SettingsView(
 
             label { class: "flex flex-col gap-1 text-sm",
                 span { class: "font-medium", "{t(\"settings.downloadsDir\")}" }
-                input {
-                    r#type: "text",
-                    class: input_class,
-                    value: "{form.downloads_dir}",
-                    oninput: move |event| {
+                TextInput {
+                    value: form.downloads_dir.clone(),
+                    oninput: move |value| {
                         let mut next = dir_form.clone();
-                        next.downloads_dir = event.value();
+                        next.downloads_dir = value;
                         on_change.call(next);
                     },
                 }
             }
 
             div { class: "flex flex-wrap gap-2",
-                button {
-                    r#type: "button",
-                    class: "rounded-md border border-border px-3 py-1 text-xs",
+                Button {
+                    size: ButtonSize::Sm,
+                    variant: ButtonVariant::Outline,
                     onclick: move |_| on_open_folder.call(()),
                     "{t(\"settings.openDownloadsFolder\")}"
                 }
@@ -254,42 +259,31 @@ pub fn SettingsView(
 
             label { class: "flex flex-col gap-1 text-sm",
                 span { class: "font-medium", "{t(\"settings.theme\")}" }
-                select {
-                    class: input_class,
-                    value: "{form.theme}",
-                    onchange: move |event| {
+                Select {
+                    value: form.theme.clone(),
+                    options: theme_options,
+                    aria_label: t("settings.theme"),
+                    onchange: move |value| {
                         let mut next = theme_form.clone();
-                        next.theme = event.value();
+                        next.theme = value;
                         on_change.call(next);
                     },
-                    for (value, key) in THEMES {
-                        option {
-                            key: "{value}",
-                            value,
-                            selected: value == form.theme.as_str(),
-                            "{t(key)}"
-                        }
-                    }
                 }
             }
 
-            label { class: "flex items-center gap-2 text-sm",
-                input {
-                    r#type: "checkbox",
-                    checked: form.notifications,
-                    onchange: move |event| {
-                        let mut next = notifications_form.clone();
-                        next.notifications = event.checked();
-                        on_change.call(next);
-                    },
-                }
-                span { class: "font-medium", "{t(\"settings.notifications\")}" }
+            Checkbox {
+                checked: form.notifications,
+                label: t("settings.notifications"),
+                onchange: move |checked| {
+                    let mut next = notifications_form.clone();
+                    next.notifications = checked;
+                    on_change.call(next);
+                },
             }
 
             div { class: "flex flex-wrap gap-2",
-                button {
-                    r#type: "button",
-                    class: "rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground",
+                Button {
+                    variant: ButtonVariant::Primary,
                     onclick: move |_| on_save.call(()),
                     "{t(\"settings.save\")}"
                 }
@@ -298,9 +292,10 @@ pub fn SettingsView(
             section { class: "mt-4 flex flex-col gap-2 rounded-lg border border-border p-4",
                 h3 { class: "text-sm font-semibold", "{t(\"settings.exportTitle\")}" }
                 p { class: "text-xs text-muted-foreground", "{t(\"settings.exportBody\")}" }
-                button {
-                    r#type: "button",
-                    class: "self-start rounded-md border border-border px-3 py-1 text-sm",
+                Button {
+                    size: ButtonSize::Sm,
+                    variant: ButtonVariant::Outline,
+                    class: "self-start",
                     onclick: move |_| on_export.call(()),
                     "{t(\"settings.exportButton\")}"
                 }
@@ -309,15 +304,17 @@ pub fn SettingsView(
             section { class: "mt-4 flex flex-col gap-2 rounded-lg border border-destructive/40 p-4",
                 h3 { class: "text-sm font-semibold", "{t(\"settings.clearTitle\")}" }
                 p { class: "text-xs text-muted-foreground", "{t(\"settings.clearBody\")}" }
-                button {
-                    r#type: "button",
-                    class: "self-start rounded-md border border-destructive px-3 py-1 text-sm text-destructive",
+                Button {
+                    size: ButtonSize::Sm,
+                    variant: ButtonVariant::Destructive,
+                    class: "self-start",
                     onclick: move |_| on_clear.call(()),
                     "{t(\"settings.clearButton\")}"
                 }
-                button {
-                    r#type: "button",
-                    class: "self-start rounded-md border border-destructive px-3 py-1 text-sm text-destructive",
+                Button {
+                    size: ButtonSize::Sm,
+                    variant: ButtonVariant::Destructive,
+                    class: "self-start",
                     onclick: move |_| on_clear_downloads.call(()),
                     "{t(\"settings.clearDownloadsButton\")}"
                 }

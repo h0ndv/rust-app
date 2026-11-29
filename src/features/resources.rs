@@ -4,6 +4,7 @@ use contracts::{ResourceDto, ResourceFilter};
 use dioxus::prelude::*;
 
 use crate::api::Api;
+use crate::components::primitives::{Button, ButtonSize, ButtonVariant};
 use crate::components::{EmptyNote, ErrorNote, Loading, Screen, Toast, ToastKind, ToastSink};
 use crate::domain::{ITEM_KIND_KEY, ItemKind, item_kind};
 use crate::events::{
@@ -115,18 +116,20 @@ fn ResourceRow(
             span { class: "text-xs text-muted-foreground", "{size}" }
             if downloaded {
                 span { class: "text-xs text-emerald-600", "{t(\"resources.downloaded\")}" }
-                button {
-                    r#type: "button",
-                    class: "text-xs text-primary underline-offset-4 hover:underline",
+                Button {
+                    size: ButtonSize::Sm,
+                    variant: ButtonVariant::Ghost,
+                    class: "text-primary",
                     onclick: move |_| on_open_file.call(id.clone()),
                     "{t(\"resources.openFile\")}"
                 }
             } else {
                 match state {
                     DownloadState::Idle => rsx! {
-                        button {
-                            r#type: "button",
-                            class: "text-xs text-primary underline-offset-4 hover:underline",
+                        Button {
+                            size: ButtonSize::Sm,
+                            variant: ButtonVariant::Ghost,
+                            class: "text-primary",
                             onclick: move |_| on_download.call(id.clone()),
                             "{t(\"resources.download\")}"
                         }
@@ -135,9 +138,10 @@ fn ResourceRow(
                         span { class: "text-xs text-muted-foreground", "{t(\"resources.queued\")}" }
                     },
                     DownloadState::Failed => rsx! {
-                        button {
-                            r#type: "button",
-                            class: "text-xs text-primary underline-offset-4 hover:underline",
+                        Button {
+                            size: ButtonSize::Sm,
+                            variant: ButtonVariant::Ghost,
+                            class: "text-primary",
                             onclick: move |_| on_download.call(id.clone()),
                             "{t(\"common.retry\")}"
                         }
@@ -170,9 +174,10 @@ fn ResourceRow(
                     },
                 }
             }
-            button {
-                r#type: "button",
-                class: "text-xs text-primary underline-offset-4 hover:underline",
+            Button {
+                size: ButtonSize::Sm,
+                variant: ButtonVariant::Ghost,
+                class: "text-primary",
                 onclick: move |_| on_open.call(url.clone()),
                 "{t(\"common.open\")}"
             }

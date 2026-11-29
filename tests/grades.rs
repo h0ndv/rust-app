@@ -59,6 +59,21 @@ fn shows_banner_grades_and_moodle_total_separately() {
 }
 
 #[test]
+fn the_tables_have_a_name_and_scoped_headers() {
+    let html = common::with_locale(Language::En, || render(fixture()));
+
+    assert!(
+        html.contains("aria-label=\"Official grade\""),
+        "html was {html}"
+    );
+    assert!(
+        html.contains("aria-label=\"Moodle total\""),
+        "html was {html}"
+    );
+    assert_eq!(html.matches("scope=\"col\"").count(), 4, "html was {html}");
+}
+
+#[test]
 fn says_when_a_total_is_missing() {
     let html = common::with_locale(Language::En, || render(empty())).to_lowercase();
 

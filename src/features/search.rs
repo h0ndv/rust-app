@@ -1,6 +1,7 @@
 use contracts::{SearchHitDto, SearchResultsDto};
 use dioxus::prelude::*;
 
+use crate::components::primitives::{Button, ButtonSize, ButtonVariant, TextInput};
 use crate::components::{EmptyNote, ErrorNote, Loading, Screen};
 use crate::domain::{ITEM_KIND_KEY, ItemKind, item_kind};
 use crate::i18n::t;
@@ -163,17 +164,18 @@ pub fn SearchResultsView(
 #[component]
 pub fn SearchFilters(active: SearchFilter, on_change: EventHandler<SearchFilter>) -> Element {
     rsx! {
-        div { class: "flex flex-wrap gap-2", role: "group",
+        div { class: "flex flex-wrap gap-2", role: "group", aria_label: t("search.filters"),
             for (value, key) in SEARCH_FILTERS {
-                button {
+                Button {
                     key: "{key}",
-                    r#type: "button",
-                    aria_pressed: (active == value).to_string(),
-                    class: if active == value {
-                        "rounded-full bg-primary px-3 py-1 text-xs text-primary-foreground"
+                    size: ButtonSize::Sm,
+                    variant: if active == value {
+                        ButtonVariant::Primary
                     } else {
-                        "rounded-full border border-border px-3 py-1 text-xs hover:bg-muted"
+                        ButtonVariant::Outline
                     },
+                    class: "rounded-full",
+                    aria_pressed: (active == value).to_string(),
                     onclick: move |_| on_change.call(value),
                     "{t(key)}"
                 }
@@ -195,10 +197,11 @@ pub fn RecentSearches(queries: Vec<String>, on_pick: EventHandler<String>) -> El
             }
             div { class: "flex flex-wrap gap-2",
                 for query in queries {
-                    button {
+                    Button {
                         key: "{query}",
-                        r#type: "button",
-                        class: "rounded-full border border-border px-3 py-1 text-xs hover:bg-muted",
+                        size: ButtonSize::Sm,
+                        variant: ButtonVariant::Outline,
+                        class: "rounded-full",
                         onclick: {
                             let query = query.clone();
                             move |_| on_pick.call(query.clone())
@@ -300,18 +303,17 @@ pub fn SearchScreen(q: Option<String>) -> Element {
                     event.prevent_default();
                     submit(input());
                 },
-                input {
+                TextInput {
                     id: "search-input",
-                    class: "flex-1 rounded-md border border-border bg-background px-3 py-2 text-sm",
+                    class: "flex-1",
                     placeholder: t("search.placeholder"),
                     aria_label: t("search.title"),
                     aria_keyshortcuts: "Control+K",
-                    value: "{input}",
-                    oninput: move |event| input.set(event.value()),
+                    value: input(),
+                    oninput: move |value| input.set(value),
                 }
-                button {
-                    r#type: "submit",
-                    class: "rounded-md bg-primary px-4 py-2 text-sm text-primary-foreground",
+                Button {
+                    html_type: "submit",
                     "{t(\"search.button\")}"
                 }
             }

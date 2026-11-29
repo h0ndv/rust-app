@@ -1,4 +1,12 @@
 _version: 2
+'a11y.skipToContent':
+  es: 'Saltar al contenido'
+'a11y.mainContent':
+  es: 'Contenido principal'
+'search.filters':
+  es: 'Filtrar resultados'
+'grades.term':
+  es: 'Período'
 'common.loading':
   es: 'Cargando…'
 'common.noDate':

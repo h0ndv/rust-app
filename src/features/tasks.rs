@@ -1,6 +1,7 @@
 use contracts::{TaskDto, TaskFilter};
 use dioxus::prelude::*;
 
+use crate::components::primitives::{Button, ButtonSize, ButtonVariant};
 use crate::components::{EmptyNote, ErrorNote, Loading, Screen};
 use crate::domain::{TaskStatus, task_status};
 use crate::format::{format_date_local, format_grade};
@@ -56,9 +57,10 @@ fn TaskRow(task: TaskDto, language: Language, on_open: EventHandler<String>) -> 
                 span { class: "text-sm font-medium", "{format_grade(Some(grade), language)}" }
             }
             if let Some(url) = url {
-                button {
-                    r#type: "button",
-                    class: "text-xs text-primary underline-offset-4 hover:underline",
+                Button {
+                    size: ButtonSize::Sm,
+                    variant: ButtonVariant::Ghost,
+                    class: "text-primary",
                     onclick: move |_| on_open.call(url.clone()),
                     "{t(\"common.open\")}"
                 }
@@ -126,16 +128,17 @@ pub fn TasksScreen() -> Element {
     let active = filter();
 
     let actions = rsx! {
-        div { class: "flex flex-wrap gap-2",
+        div { class: "flex flex-wrap gap-2", role: "group", aria_label: t("tasks.title"),
             for (value, key) in FILTERS {
-                button {
+                Button {
                     key: "{key}",
-                    r#type: "button",
-                    class: if value == active {
-                        "rounded-md bg-primary px-3 py-1 text-sm text-primary-foreground"
+                    size: ButtonSize::Sm,
+                    variant: if value == active {
+                        ButtonVariant::Primary
                     } else {
-                        "rounded-md border border-border px-3 py-1 text-sm hover:bg-muted"
+                        ButtonVariant::Outline
                     },
+                    aria_pressed: (value == active).to_string(),
                     onclick: move |_| filter.set(value),
                     "{t(key)}"
                 }

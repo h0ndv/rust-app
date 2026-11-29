@@ -38,7 +38,7 @@ Stop `tauri dev` before running `cargo test`: both write to the same target dire
 | `dx build --release`                                           | Optimised WebAssembly bundle                 |
 | `dx bundle --release`                                          | Bundle copied to `dist/public`               |
 | `cargo tauri build`                                            | Installers under `target/release/bundle`     |
-| `cargo test -p rust-app-ui`                                   | 216 interface tests                          |
+| `cargo test -p rust-app-ui`                                   | 222 interface tests                          |
 | `cd src-tauri; cargo test`                                    | 140 backend tests                            |
 | `cargo test -p rust-app-contracts`                            | 9 wire-format tests                          |
 | `cargo test -p rust-app-ui --test e2e -- --ignored`           | Windows WebDriver smoke (needs tooling)      |
@@ -87,7 +87,7 @@ All green. A failing test you did not cause still gets reported by name.
   `TauriTransport` only compiles for `wasm32`.
 - `crates/contracts/tests/wire.rs` pins the JSON shape shared by both sides.
 
-Current totals: 216 interface tests, 140 backend tests and 9 contract tests.
+Current totals: 222 interface tests, 140 backend tests and 9 contract tests.
 
 Fixtures are real pages from the account, so they are committed **scrubbed**:
 `src-tauri/tests/fixtures_privacy.rs` fails when a capture keeps a `sesskey`, an internal
@@ -190,6 +190,11 @@ post); when no news forum exists it is used as the announcement channel. Each di
 becomes an announcement with its title, link and date, read from `data-timestamp` because
 Moodle sends `datetime=""`.
 
+**Interface:** the screens share `Button`, `TextInput`, `Select`, `Checkbox` and `SkipLink`
+from `components/primitives.rs`, so focus rings and states come from one place. A skip link
+leads to `#main-content`, a screen change moves the focus there, the grades tables carry a
+name and scoped headers, and the filter groups are labelled.
+
 **Missing:** the manual checklist in §11 on a clean machine. The automated layer passes,
 including the wasm smoke; only the WebDriver e2e still needs its drivers.
 
@@ -212,7 +217,7 @@ Checked on 2026-11-28 on the development machine; the smoke rows keep their
 | Check                    | Command                                                                  | Result                    |
 | ------------------------ | ------------------------------------------------------------------------ | ------------------------- |
 | Formatting               | `cargo fmt --all --check`                                                | pass                      |
-| Interface                | `cargo test -p rust-app-ui`                                              | 216 passed, 1 ignored     |
+| Interface                | `cargo test -p rust-app-ui`                                              | 222 passed, 1 ignored     |
 | Backend                  | `cargo test -p rust-app`                                                 | 140 passed                |
 | Contracts                | `cargo test -p rust-app-contracts`                                       | 9 passed                  |
 | Lints                    | `cargo clippy --workspace --all-targets`                                 | pass, no warnings         |

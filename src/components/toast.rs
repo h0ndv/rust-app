@@ -3,6 +3,7 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 
+use crate::components::primitives::{Button, ButtonSize, ButtonVariant};
 use crate::i18n::t;
 use crate::icons;
 
@@ -165,9 +166,10 @@ fn ToastCard(toast: Toast, store: ToastStore) -> Element {
                     span { class: "text-xs text-muted-foreground", "{description}" }
                 }
             }
-            button {
-                r#type: "button",
-                class: "rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted",
+            Button {
+                size: ButtonSize::Icon,
+                variant: ButtonVariant::Ghost,
+                class: "text-muted-foreground",
                 aria_label: t("recovery.dismiss"),
                 onclick: move |_| dismiss_store.dismiss(id),
                 {icons::x("size-3")}
