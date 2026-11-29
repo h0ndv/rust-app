@@ -64,12 +64,13 @@ fn every_top_level_route_round_trips_its_path() {
         (Route::Grades {}, "/notas"),
         (Route::Schedule {}, "/horario"),
         (Route::News {}, "/novedades"),
-        (Route::Search {}, "/buscar"),
+        (Route::Search { q: None }, "/buscar"),
         (Route::Settings {}, "/ajustes"),
     ];
 
     for (route, path) in routes {
-        assert_eq!(route.to_string(), path);
+        // An optional query leaves a bare `?`, like CourseDetail.
+        assert_eq!(route.to_string().trim_end_matches('?'), path);
         assert_eq!(Route::from_str(path).unwrap(), route);
     }
 }

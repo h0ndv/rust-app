@@ -32,8 +32,8 @@ pub enum Route {
     Schedule {},
     #[route("/novedades", NewsScreen)]
     News {},
-    #[route("/buscar", SearchScreen)]
-    Search {},
+    #[route("/buscar?:q", SearchScreen)]
+    Search { q: Option<String> },
     #[route("/ajustes", SettingsScreen)]
     Settings {},
 }

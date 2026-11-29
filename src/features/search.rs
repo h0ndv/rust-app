@@ -5,10 +5,38 @@ use crate::components::{EmptyNote, ErrorNote, Loading, Screen};
 use crate::domain::{ITEM_KIND_KEY, ItemKind, item_kind};
 use crate::i18n::t;
 use crate::router::Route;
+use crate::shortcut::use_search_shortcut;
 use crate::state::use_app;
+
+pub use crate::shortcut::is_search_shortcut;
 
 pub fn normalize_query(input: &str) -> String {
     input.trim().to_string()
+}
+
+/// Percent-encodes a query value for `/buscar?q=`. The router decodes it back
+/// through the `url` crate, so non-ASCII text such as `minería` survives the
+/// round trip.
+pub fn encode_query(value: &str) -> String {
+    value
+        .bytes()
+        .map(|byte| match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (byte as char).to_string()
+            }
+            b' ' => "+".to_string(),
+            other => format!("%{other:02X}"),
+        })
+        .collect()
+}
+
+/// The URL of a search, or the bare screen when the box is empty.
+pub fn search_url(query: &str) -> String {
+    if query.is_empty() {
+        "/buscar".to_string()
+    } else {
+        format!("/buscar?q={}", encode_query(query))
+    }
 }
 
 pub fn search_route(hit: &SearchHitDto) -> Route {
@@ -30,6 +58,44 @@ pub fn search_link(hit: &SearchHitDto) -> String {
     link.strip_suffix('?').unwrap_or(&link).to_string()
 }
 
+/// Which kinds the result list keeps. `All` is the default and costs nothing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SearchFilter {
+    #[default]
+    All,
+    Tasks,
+    Resources,
+    Announcements,
+}
+
+pub const SEARCH_FILTERS: [(SearchFilter, &str); 4] = [
+    (SearchFilter::All, "search.filter.all"),
+    (SearchFilter::Tasks, "search.filter.tasks"),
+    (SearchFilter::Resources, "search.filter.resources"),
+    (SearchFilter::Announcements, "search.filter.announcements"),
+];
+
+impl SearchFilter {
+    fn matches(self, kind: &str) -> bool {
+        match self {
+            SearchFilter::All => true,
+            SearchFilter::Tasks => kind == "activity",
+            SearchFilter::Resources => matches!(kind, "file" | "resource"),
+            SearchFilter::Announcements => kind == "announcement",
+        }
+    }
+}
+
+pub fn filter_hits(hits: Vec<SearchHitDto>, filter: SearchFilter) -> Vec<SearchHitDto> {
+    if filter == SearchFilter::All {
+        return hits;
+    }
+
+    hits.into_iter()
+        .filter(|hit| filter.matches(&hit.kind))
+        .collect()
+}
+
 fn no_results(query: &str) -> String {
     t("search.noResults").replace("%{query}", query)
 }
@@ -40,6 +106,7 @@ fn SearchHit(hit: SearchHitDto) -> Element {
     let label = t(ITEM_KIND_KEY[kind as usize]);
     let title = hit.title.clone();
     let body = hit.body.clone();
+    let course = hit.course.clone();
     let link = hit.group_id.is_some().then(|| search_route(&hit));
 
     rsx! {
@@ -60,6 +127,9 @@ fn SearchHit(hit: SearchHitDto) -> Element {
                         "{title}"
                     }
                 }
+                if let Some(course) = course {
+                    span { class: "text-xs text-muted-foreground", "{course}" }
+                }
             }
             if !body.is_empty() {
                 p { class: "text-xs text-muted-foreground", "{body}" }
@@ -69,8 +139,13 @@ fn SearchHit(hit: SearchHitDto) -> Element {
 }
 
 #[component]
-pub fn SearchResultsView(results: SearchResultsDto) -> Element {
-    if results.total == 0 {
+pub fn SearchResultsView(
+    results: SearchResultsDto,
+    #[props(default)] filter: SearchFilter,
+) -> Element {
+    let items = filter_hits(results.items, filter);
+
+    if items.is_empty() {
         return rsx! {
             EmptyNote { "{no_results(&results.query)}" }
         };
@@ -78,7 +153,7 @@ pub fn SearchResultsView(results: SearchResultsDto) -> Element {
 
     rsx! {
         ul { class: "flex flex-col divide-y divide-border rounded-lg border border-border",
-            for hit in results.items {
+            for hit in items {
                 SearchHit { key: "{hit.kind}-{hit.id}", hit }
             }
         }
@@ -86,12 +161,72 @@ pub fn SearchResultsView(results: SearchResultsDto) -> Element {
 }
 
 #[component]
-pub fn SearchScreen() -> Element {
+pub fn SearchFilters(active: SearchFilter, on_change: EventHandler<SearchFilter>) -> Element {
+    rsx! {
+        div { class: "flex flex-wrap gap-2", role: "group",
+            for (value, key) in SEARCH_FILTERS {
+                button {
+                    key: "{key}",
+                    r#type: "button",
+                    aria_pressed: (active == value).to_string(),
+                    class: if active == value {
+                        "rounded-full bg-primary px-3 py-1 text-xs text-primary-foreground"
+                    } else {
+                        "rounded-full border border-border px-3 py-1 text-xs hover:bg-muted"
+                    },
+                    onclick: move |_| on_change.call(value),
+                    "{t(key)}"
+                }
+            }
+        }
+    }
+}
+
+#[component]
+pub fn RecentSearches(queries: Vec<String>, on_pick: EventHandler<String>) -> Element {
+    if queries.is_empty() {
+        return rsx! {};
+    }
+
+    rsx! {
+        div { class: "flex flex-col gap-2",
+            span { class: "text-xs font-medium text-muted-foreground uppercase",
+                "{t(\"search.recent\")}"
+            }
+            div { class: "flex flex-wrap gap-2",
+                for query in queries {
+                    button {
+                        key: "{query}",
+                        r#type: "button",
+                        class: "rounded-full border border-border px-3 py-1 text-xs hover:bg-muted",
+                        onclick: {
+                            let query = query.clone();
+                            move |_| on_pick.call(query.clone())
+                        },
+                        "{query}"
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+pub fn SearchScreen(q: Option<String>) -> Element {
     let app = use_app();
     let resource_api = app.api.clone();
     let data_version = app.data_version;
-    let mut input = use_signal(String::new);
-    let mut query = use_signal(String::new);
+    let start = q.unwrap_or_default();
+    let mut input = use_signal(|| start.clone());
+    let mut query = use_signal(|| start);
+    let mut filter = use_signal(SearchFilter::default);
+    use_search_shortcut("search-input");
+
+    let recent_api = app.api.clone();
+    let recent = use_resource(move || {
+        let api = recent_api.clone();
+        async move { api.recent_searches().await }
+    });
 
     let mut results = use_resource(move || {
         let _ = data_version();
@@ -107,16 +242,34 @@ pub fn SearchScreen() -> Element {
     });
 
     let pending = matches!(*results.state().read(), UseResourceState::Pending);
+    let mut submit = move |text: String| {
+        let cleaned = normalize_query(&text);
+        input.set(cleaned.clone());
+        query.set(cleaned.clone());
+        push_search_route(&cleaned);
+    };
 
     let body = if query().is_empty() {
+        let recents = match recent.cloned() {
+            Some(Ok(items)) => items,
+            _ => Vec::new(),
+        };
         rsx! {
-            EmptyNote { "{t(\"search.emptyQuery\")}" }
+            div { class: "flex flex-col gap-6",
+                if !recents.is_empty() {
+                    RecentSearches {
+                        queries: recents,
+                        on_pick: move |query: String| submit(query),
+                    }
+                }
+                EmptyNote { "{t(\"search.emptyQuery\")}" }
+            }
         }
     } else if pending {
         rsx! { Loading {} }
     } else {
         match results.cloned() {
-            Some(Some(Ok(results))) => rsx! { SearchResultsView { results } },
+            Some(Some(Ok(results))) => rsx! { SearchResultsView { results, filter: filter() } },
             Some(Some(Err(error))) => {
                 rsx! { ErrorNote { kind: error.kind, on_retry: move |_| results.restart() } }
             }
@@ -130,9 +283,10 @@ pub fn SearchScreen() -> Element {
                 class: "flex gap-2",
                 onsubmit: move |event| {
                     event.prevent_default();
-                    query.set(normalize_query(&input()));
+                    submit(input());
                 },
                 input {
+                    id: "search-input",
                     class: "flex-1 rounded-md border border-border bg-background px-3 py-2 text-sm",
                     placeholder: t("search.placeholder"),
                     value: "{input}",
@@ -144,7 +298,20 @@ pub fn SearchScreen() -> Element {
                     "{t(\"search.button\")}"
                 }
             }
+            SearchFilters { active: filter(), on_change: move |next| filter.set(next) }
             {body}
         }
     }
+}
+
+/// Pushes `/buscar?q=` through the router when the screen runs inside one. The
+/// SSR tests render the screen without a router, so the URL is best effort.
+fn push_search_route(query: &str) {
+    let Some(router) = try_consume_context::<dioxus::router::RouterContext>() else {
+        return;
+    };
+
+    let _ = router.push(dioxus::router::NavigationTarget::Internal(search_url(
+        query,
+    )));
 }

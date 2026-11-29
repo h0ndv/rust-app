@@ -12,6 +12,7 @@ pub mod net;
 pub mod notifications;
 pub mod open;
 pub mod router;
+pub mod shortcut;
 pub mod state;
 pub mod theme;
 pub mod transport;

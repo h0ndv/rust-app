@@ -321,6 +321,16 @@ _version: 2
   en: 'Type something to search local data.'
 'search.noResults':
   en: 'No results for “%{query}”.'
+'search.filter.all':
+  en: 'All'
+'search.filter.tasks':
+  en: 'Tasks'
+'search.filter.resources':
+  en: 'Resources'
+'search.filter.announcements':
+  en: 'Announcements'
+'search.recent':
+  en: 'Recent searches'
 'settings.title':
   en: 'Settings'
 'settings.subtitle':

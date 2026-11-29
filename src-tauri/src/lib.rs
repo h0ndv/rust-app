@@ -113,6 +113,7 @@ pub fn run() {
             commands::list_news,
             commands::acknowledge,
             commands::search,
+            commands::recent_searches,
             commands::get_settings,
             commands::save_settings,
             commands::set_language,

@@ -48,7 +48,7 @@ pub fn nav_items() -> [NavItem; 9] {
             icon: icons::newspaper,
         },
         NavItem {
-            route: Route::Search {},
+            route: Route::Search { q: None },
             label_key: "nav.search",
             icon: icons::search,
         },

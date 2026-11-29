@@ -123,6 +123,10 @@ impl Api {
         self.call("search", json!({ "query": query }))
     }
 
+    pub fn recent_searches(&self) -> impl Future<Output = Result<Vec<String>, UiError>> {
+        self.call("recent_searches", json!({}))
+    }
+
     pub fn get_settings(&self) -> impl Future<Output = Result<SettingsDto, UiError>> {
         self.call("get_settings", json!({}))
     }

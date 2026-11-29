@@ -240,6 +240,7 @@ pub struct SearchHitDto {
     pub title: String,
     pub body: String,
     pub group_id: Option<String>,
+    pub course: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

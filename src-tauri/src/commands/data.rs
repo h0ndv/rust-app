@@ -588,12 +588,48 @@ struct SearchRow {
     title: String,
     body: String,
     group_id: Option<String>,
+    course: Option<String>,
+}
+
+/// FTS5 expression for what the user typed: every alphanumeric run becomes a
+/// quoted prefix, joined with AND. Quoting keeps operators such as `OR`, `-` or
+/// `NEAR(` out of the query, and prefixes let `asociacion` still find
+/// `asociación` after diacritics are folded.
+pub fn fts_query(input: &str) -> Option<String> {
+    let tokens: Vec<String> = input
+        .split_whitespace()
+        .map(|token| {
+            token
+                .chars()
+                .filter(|character| character.is_alphanumeric())
+                .collect::<String>()
+        })
+        .filter(|token| !token.is_empty())
+        .take(8)
+        .collect();
+
+    if tokens.is_empty() {
+        return None;
+    }
+
+    Some(
+        tokens
+            .iter()
+            .map(|token| format!("\"{token}\"*"))
+            .collect::<Vec<_>>()
+            .join(" AND "),
+    )
 }
 
 pub async fn search_hits(pool: &sqlx::SqlitePool, cleaned: &str) -> Cmd<Vec<SearchHitDto>> {
+    let Some(expression) = fts_query(cleaned) else {
+        return Ok(Vec::new());
+    };
+
     let rows: Vec<SearchRow> = sqlx::query_as(
         "SELECT search_index.kind, search_index.entity_id,
-                search_index.title, search_index.body, c.group_id AS group_id
+                search_index.title, search_index.body,
+                c.group_id AS group_id, c.fullname AS course
          FROM search_index
          LEFT JOIN activities a
            ON search_index.kind = 'activity' AND a.id = search_index.entity_id
@@ -604,9 +640,10 @@ pub async fn search_hits(pool: &sqlx::SqlitePool, cleaned: &str) -> Cmd<Vec<Sear
          LEFT JOIN courses c
            ON c.id = COALESCE(a.course_id, f.course_id, an.course_id)
          WHERE search_index MATCH ?
+         ORDER BY bm25(search_index, 0.0, 0.0, 10.0, 1.0), search_index.title
          LIMIT 50",
     )
-    .bind(format!("\"{cleaned}\""))
+    .bind(expression)
     .fetch_all(pool)
     .await
     .map_err(fail)?;
@@ -619,6 +656,7 @@ pub async fn search_hits(pool: &sqlx::SqlitePool, cleaned: &str) -> Cmd<Vec<Sear
             title: row.title,
             body: row.body,
             group_id: row.group_id,
+            course: row.course,
         })
         .collect())
 }
@@ -641,11 +679,24 @@ pub async fn search(state: State<'_, AppState>, query: String) -> Cmd<SearchResu
 
     let items = search_hits(&state.pool, cleaned).await?;
 
+    if let Err(error) = state
+        .repo
+        .remember_search(cleaned, &Utc::now().to_rfc3339())
+        .await
+    {
+        tracing::warn!(%error, "could not remember the search");
+    }
+
     Ok(SearchResultsDto {
         query,
         total: items.len(),
         items,
     })
+}
+
+#[tauri::command]
+pub async fn recent_searches(state: State<'_, AppState>) -> Cmd<Vec<String>> {
+    state.repo.recent_searches().await
 }
 
 #[tauri::command]

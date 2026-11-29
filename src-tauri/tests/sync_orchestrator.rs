@@ -6,7 +6,7 @@ use async_trait::async_trait;
 
 use rust_app_lib::auth::Source;
 use rust_app_lib::banner::models::{BannerGrade, BannerOption, TermGpa};
-use rust_app_lib::db::models::{Course, CourseGroup, GradeGpa};
+use rust_app_lib::db::models::{Course, CourseGroup};
 use rust_app_lib::db::repo::Repo;
 use rust_app_lib::db::{connect, migrate};
 use rust_app_lib::ellucian::models::{EllucianClass, InstructionalEvent};

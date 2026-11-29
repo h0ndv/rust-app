@@ -776,6 +776,47 @@ impl Repo {
 impl Repo {
     /// Keeps index statistics fresh and trims the WAL after a sync. Safe to
     /// call on an in-memory database; both statements are no-ops there.
+    /// Keeps the newest five queries. A repeat moves to the top instead of
+    /// duplicating, and a blank search is ignored.
+    pub async fn remember_search(&self, query: &str, at: &str) -> Result<(), AppError> {
+        let query = query.trim();
+        if query.is_empty() {
+            return Ok(());
+        }
+
+        sqlx::query(
+            "INSERT INTO recent_searches (query, searched_at) VALUES (?, ?)
+             ON CONFLICT(query) DO UPDATE SET searched_at = excluded.searched_at",
+        )
+        .bind(query)
+        .bind(at)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| AppError::Internal(format!("could not save the search: {e}")))?;
+
+        sqlx::query(
+            "DELETE FROM recent_searches
+             WHERE query NOT IN (
+                SELECT query FROM recent_searches
+                ORDER BY searched_at DESC, query LIMIT 5
+             )",
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(|e| AppError::Internal(format!("could not trim the searches: {e}")))?;
+
+        Ok(())
+    }
+
+    pub async fn recent_searches(&self) -> Result<Vec<String>, AppError> {
+        sqlx::query_scalar(
+            "SELECT query FROM recent_searches ORDER BY searched_at DESC, query LIMIT 5",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| AppError::Internal(format!("could not read the searches: {e}")))
+    }
+
     pub async fn optimize(&self) -> Result<(), AppError> {
         sqlx::query("PRAGMA optimize")
             .execute(&self.pool)

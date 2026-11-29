@@ -321,6 +321,16 @@ _version: 2
   es: 'Escribe algo para buscar en los datos locales.'
 'search.noResults':
   es: 'Sin resultados para “%{query}”.'
+'search.filter.all':
+  es: 'Todo'
+'search.filter.tasks':
+  es: 'Tareas'
+'search.filter.resources':
+  es: 'Recursos'
+'search.filter.announcements':
+  es: 'Anuncios'
+'search.recent':
+  es: 'Búsquedas recientes'
 'settings.title':
   es: 'Ajustes'
 'settings.subtitle':

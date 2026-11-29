@@ -38,8 +38,8 @@ Stop `tauri dev` before running `cargo test`: both write to the same target dire
 | `dx build --release`                                           | Optimised WebAssembly bundle                 |
 | `dx bundle --release`                                          | Bundle copied to `dist/public`               |
 | `cargo tauri build`                                            | Installers under `target/release/bundle`     |
-| `cargo test -p rust-app-ui`                                   | 208 interface tests                          |
-| `cd src-tauri; cargo test`                                    | 120 backend tests                            |
+| `cargo test -p rust-app-ui`                                   | 215 interface tests                          |
+| `cd src-tauri; cargo test`                                    | 128 backend tests                            |
 | `cargo test -p rust-app-contracts`                            | 9 wire-format tests                          |
 | `cargo test -p rust-app-ui --test e2e -- --ignored`           | Windows WebDriver smoke (needs tooling)      |
 | `wasm-pack test --headless --chrome --test wasm_smoke --features web` | Browser smoke for the Dioxus runtime |
@@ -87,7 +87,7 @@ All green. A failing test you did not cause still gets reported by name.
   `TauriTransport` only compiles for `wasm32`.
 - `crates/contracts/tests/wire.rs` pins the JSON shape shared by both sides.
 
-Current totals: 208 interface tests, 120 backend tests and 9 contract tests.
+Current totals: 215 interface tests, 128 backend tests and 9 contract tests.
 
 ## 7. Conventions
 
@@ -159,6 +159,10 @@ the weekly schedule and the tasks' local due dates. Loading states are skeletons
 data screen can retry a failed request, the shell warns when the machine is offline and
 lists the technical errors of the last sync.
 
+**Search:** tokens are matched as prefixes with `AND` and ranked by `bm25`, hits show their
+course, the screen filters by kind, Ctrl+K focuses the box, `/buscar?q=` keeps the query in
+the URL and the last five searches live in `recent_searches` (migration 0005).
+
 **Missing:** the manual checklist in §11 on a clean machine. The automated layer passes,
 including the wasm smoke; only the WebDriver e2e still needs its drivers.
 
@@ -181,8 +185,8 @@ Checked on 2026-11-28 on the development machine; the smoke rows keep their
 | Check                    | Command                                                                  | Result                    |
 | ------------------------ | ------------------------------------------------------------------------ | ------------------------- |
 | Formatting               | `cargo fmt --all --check`                                                | pass                      |
-| Interface                | `cargo test -p rust-app-ui`                                              | 208 passed, 1 ignored     |
-| Backend                  | `cargo test -p rust-app`                                                 | 120 passed                |
+| Interface                | `cargo test -p rust-app-ui`                                              | 215 passed, 1 ignored     |
+| Backend                  | `cargo test -p rust-app`                                                 | 128 passed                |
 | Contracts                | `cargo test -p rust-app-contracts`                                       | 9 passed                  |
 | Lints                    | `cargo clippy --workspace --all-targets`                                 | pass, no warnings         |
 | Wasm build               | `cargo check -p rust-app-ui --target wasm32-unknown-unknown --features web` | pass                   |

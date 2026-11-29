@@ -57,9 +57,10 @@ pub fn download_file(downloads: State<'_, Downloads>, file_id: String) -> Cmd<()
     Ok(())
 }
 
-const CLEAR_ORDER: [&str; 15] = [
+const CLEAR_ORDER: [&str; 16] = [
     "events",
     "search_index",
+    "recent_searches",
     "announcements",
     "files",
     "activities",

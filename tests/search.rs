@@ -17,7 +17,9 @@ use dioxus::router::components::HistoryProvider;
 use rust_app_ui::api::Api;
 use rust_app_ui::components::ToastStore;
 use rust_app_ui::features::search::{
-    SearchResultsView, SearchScreen, normalize_query, search_link, search_route,
+    RecentSearches, SEARCH_FILTERS, SearchFilter, SearchFilters, SearchResultsView, SearchScreen,
+    encode_query, filter_hits, is_search_shortcut, normalize_query, search_link, search_route,
+    search_url,
 };
 use rust_app_ui::i18n::Language;
 use rust_app_ui::router::Route;
@@ -31,6 +33,7 @@ fn hit(kind: &str) -> SearchHitDto {
         title: "Lab 1".into(),
         body: String::new(),
         group_id: Some("g1".into()),
+        course: None,
     }
 }
 
@@ -118,6 +121,119 @@ fn a_hit_without_a_body_omits_the_paragraph() {
     assert!(
         !html.contains("text-xs text-muted-foreground"),
         "html was {html}"
+    );
+}
+
+#[test]
+fn a_hit_shows_its_course_title() {
+    let mut item = hit("activity");
+    item.course = Some("Minería de Datos".into());
+
+    let html = common::with_locale(Language::En, || render_results(results(vec![item])));
+
+    assert!(html.contains("Minería de Datos"), "html was {html}");
+}
+
+#[test]
+fn filters_keep_only_the_selected_kind() {
+    let hits = vec![
+        hit("activity"),
+        hit("file"),
+        hit("announcement"),
+        hit("resource"),
+    ];
+
+    assert_eq!(filter_hits(hits.clone(), SearchFilter::All).len(), 4);
+    assert_eq!(filter_hits(hits.clone(), SearchFilter::Tasks).len(), 1);
+    assert_eq!(filter_hits(hits.clone(), SearchFilter::Resources).len(), 2);
+    assert_eq!(filter_hits(hits, SearchFilter::Announcements).len(), 1);
+}
+
+#[test]
+fn the_filter_chips_mark_the_active_one() {
+    use dioxus::prelude::*;
+
+    #[component]
+    fn ChipsHarness(filter: SearchFilter) -> Element {
+        rsx! {
+            SearchFilters { active: filter, on_change: |_| {} }
+        }
+    }
+
+    let html = common::with_locale(Language::En, || {
+        dioxus_ssr::render_element(rsx! { ChipsHarness { filter: SearchFilter::Tasks } })
+    });
+
+    assert_eq!(html.matches("<button").count(), SEARCH_FILTERS.len());
+    assert!(html.contains("aria-pressed"), "html was {html}");
+    assert!(html.contains("Tasks"), "html was {html}");
+    assert!(html.contains("bg-primary"), "html was {html}");
+}
+
+#[test]
+fn recent_searches_are_offered_as_buttons() {
+    use dioxus::prelude::*;
+
+    #[component]
+    fn RecentHarness(queries: Vec<String>) -> Element {
+        rsx! {
+            RecentSearches { queries, on_pick: |_| {} }
+        }
+    }
+
+    let html = common::with_locale(Language::En, || {
+        dioxus_ssr::render_element(rsx! {
+            RecentHarness { queries: vec!["apriori".into(), "boletas".into()] }
+        })
+    });
+
+    assert!(html.contains("Recent searches"), "html was {html}");
+    assert_eq!(html.matches("<button").count(), 2, "html was {html}");
+    assert!(html.contains("apriori"), "html was {html}");
+    assert!(html.contains("boletas"), "html was {html}");
+}
+
+#[test]
+fn the_shortcut_needs_a_modifier_and_k() {
+    assert!(is_search_shortcut(true, false, "k"));
+    assert!(is_search_shortcut(false, true, "K"));
+    assert!(!is_search_shortcut(false, false, "k"));
+    assert!(!is_search_shortcut(true, false, "j"));
+}
+
+#[test]
+fn the_search_route_keeps_the_query() {
+    use std::str::FromStr;
+
+    let route = Route::from_str("/buscar?q=apriori").unwrap();
+    assert_eq!(
+        route,
+        Route::Search {
+            q: Some("apriori".into())
+        }
+    );
+    assert_eq!(
+        Route::Search {
+            q: Some("apriori".into())
+        }
+        .to_string(),
+        "/buscar?q=apriori"
+    );
+}
+
+#[test]
+fn accented_queries_survive_the_url() {
+    use std::str::FromStr;
+
+    assert_eq!(encode_query("minería de datos"), "miner%C3%ADa+de+datos");
+    assert_eq!(search_url(""), "/buscar");
+
+    let route = Route::from_str(&search_url("minería")).unwrap();
+    assert_eq!(
+        route,
+        Route::Search {
+            q: Some("minería".into())
+        }
     );
 }
 
@@ -259,7 +375,7 @@ fn screen(props: ScreenProps) -> Element {
     });
 
     rsx! {
-        SearchScreen {}
+        SearchScreen { q: None }
     }
 }
 
@@ -325,6 +441,13 @@ fn search_payload() -> Value {
     serde_json::to_value(results(vec![orphan(hit("activity"))])).expect("a search payload")
 }
 
+fn search_calls(fake: &FakeTransport) -> usize {
+    fake.calls()
+        .iter()
+        .filter(|(command, _)| command == "search")
+        .count()
+}
+
 #[test]
 fn an_empty_query_shows_the_prompt_and_does_not_fetch() {
     let fake = FakeTransport::ok(search_payload());
@@ -333,7 +456,7 @@ fn an_empty_query_shows_the_prompt_and_does_not_fetch() {
         let (vdom, _listeners) = mounted(fake.clone());
         let html = dioxus_ssr::render(&vdom);
 
-        assert!(fake.calls().is_empty(), "calls were {:?}", fake.calls());
+        assert_eq!(search_calls(&fake), 0, "calls were {:?}", fake.calls());
         html
     });
 
@@ -408,7 +531,7 @@ fn an_empty_submission_does_not_fetch() {
         runtime.handle_event("submit", form_event(""), submit);
         vdom.render_immediate(&mut NoOpMutations);
 
-        assert!(fake.calls().is_empty(), "calls were {:?}", fake.calls());
+        assert_eq!(search_calls(&fake), 0, "calls were {:?}", fake.calls());
         let html = dioxus_ssr::render(&vdom);
         assert!(
             html.contains("Type something to search local data."),
