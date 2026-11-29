@@ -1,17 +1,25 @@
-use contracts::{DashboardDto, ResourceDto, ScheduleEventDto, TaskDto};
+use contracts::{AgendaDayDto, DashboardDto, ResourceDto, ScheduleEventDto, TaskDto};
 use dioxus::prelude::*;
 
 use crate::components::{EmptyNote, ErrorNote, Loading, Screen};
-use crate::format::format_date_local;
+use crate::format::{format_agenda_date, format_date_local, weekdays};
 use crate::i18n::{Language, resolve_language, t};
 use crate::router::Route;
 use crate::state::use_app;
+
+fn agenda_has_items(dashboard: &DashboardDto) -> bool {
+    dashboard
+        .agenda
+        .iter()
+        .any(|day| !day.classes.is_empty() || !day.tasks.is_empty())
+}
 
 fn is_empty(dashboard: &DashboardDto) -> bool {
     dashboard.overdue.is_empty()
         && dashboard.due_soon.is_empty()
         && dashboard.next_classes.is_empty()
         && dashboard.new_resources.is_empty()
+        && !agenda_has_items(dashboard)
 }
 
 fn active_language() -> Language {
@@ -66,6 +74,68 @@ fn ResourceList(resources: Vec<ResourceDto>) -> Element {
     }
 }
 
+fn agenda_label(index: usize, weekday: i64, date: &str, language: Language) -> String {
+    let date = format_agenda_date(date, language);
+
+    match index {
+        0 => format!("{} · {date}", t("home.today")),
+        1 => format!("{} · {date}", t("home.tomorrow")),
+        _ => {
+            let names = weekdays(language);
+            let name = &names[(weekday.clamp(1, 7) - 1) as usize];
+            format!("{name} · {date}")
+        }
+    }
+}
+
+#[component]
+fn AgendaList(days: Vec<AgendaDayDto>) -> Element {
+    let language = active_language();
+
+    rsx! {
+        div { class: "flex flex-col gap-4",
+            for (index, day) in days.into_iter().enumerate() {
+                if !day.classes.is_empty() || !day.tasks.is_empty() {
+                    {
+                        let AgendaDayDto {
+                            date,
+                            weekday,
+                            classes,
+                            tasks,
+                        } = day;
+                        rsx! {
+                            div { key: "{date}", class: "flex flex-col gap-1",
+                                h4 { class: "text-xs font-semibold tracking-wide text-muted-foreground uppercase",
+                                    "{agenda_label(index, weekday, &date, language)}"
+                                }
+                                ul { class: "flex flex-col divide-y divide-border rounded-lg border border-border",
+                                    for class in classes {
+                                        li { key: "{class.id}", class: "flex flex-wrap items-center gap-2 p-2 text-sm",
+                                            span { class: "text-muted-foreground",
+                                                "{class.start.as_deref().unwrap_or_default()} - {class.end.as_deref().unwrap_or_default()}"
+                                            }
+                                            span { class: "font-medium", "{class.title}" }
+                                            if let Some(room) = class.room {
+                                                span { class: "text-xs text-muted-foreground", "{room}" }
+                                            }
+                                        }
+                                    }
+                                    for task in tasks {
+                                        li { key: "{task.id}", class: "flex flex-col gap-0.5 p-2 text-sm",
+                                            span { class: "font-medium", "{task.title}" }
+                                            span { class: "text-xs text-muted-foreground", "{task.course_name}" }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[component]
 pub fn HomeSections(dashboard: DashboardDto) -> Element {
     if is_empty(&dashboard) {
@@ -78,9 +148,17 @@ pub fn HomeSections(dashboard: DashboardDto) -> Element {
     let has_due_soon = !dashboard.due_soon.is_empty();
     let has_classes = !dashboard.next_classes.is_empty();
     let has_resources = !dashboard.new_resources.is_empty();
+    let has_agenda = agenda_has_items(&dashboard);
+    let agenda = dashboard.agenda;
 
     rsx! {
         div { class: "flex flex-col gap-8",
+            if has_agenda {
+                section { class: "flex flex-col gap-2",
+                    h3 { class: "text-sm font-semibold", "{t(\"home.agenda\")}" }
+                    AgendaList { days: agenda }
+                }
+            }
             if has_overdue {
                 section { class: "flex flex-col gap-2",
                     h3 { class: "text-sm font-semibold", "{t(\"home.overdue\")}" }
@@ -134,7 +212,7 @@ pub fn HomeScreen() -> Element {
     let app = use_app();
     let api = app.api.clone();
     let data_version = app.data_version;
-    let dashboard = use_resource(move || {
+    let mut dashboard = use_resource(move || {
         let _ = data_version();
         let api = api.clone();
         async move { api.get_dashboard().await }
@@ -142,7 +220,9 @@ pub fn HomeScreen() -> Element {
 
     let body = match dashboard.cloned() {
         Some(Ok(dashboard)) => rsx! { HomeView { dashboard } },
-        Some(Err(error)) => rsx! { ErrorNote { kind: error.kind } },
+        Some(Err(error)) => {
+            rsx! { ErrorNote { kind: error.kind, on_retry: move |_| dashboard.restart() } }
+        }
         None => rsx! { Loading {} },
     };
 

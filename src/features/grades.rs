@@ -92,7 +92,7 @@ pub fn GradesScreen() -> Element {
     let data_version = app.data_version;
     let mut term = use_signal(|| None::<String>);
 
-    let grades = use_resource(move || {
+    let mut grades = use_resource(move || {
         let _ = data_version();
         let selected = term();
         let api = api.clone();
@@ -126,7 +126,9 @@ pub fn GradesScreen() -> Element {
 
     let body = match state {
         Some(Ok(data)) => rsx! { GradesView { grades: data } },
-        Some(Err(error)) => rsx! { ErrorNote { kind: error.kind } },
+        Some(Err(error)) => {
+            rsx! { ErrorNote { kind: error.kind, on_retry: move |_| grades.restart() } }
+        }
         None => rsx! { Loading {} },
     };
 

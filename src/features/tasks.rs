@@ -116,7 +116,7 @@ pub fn TasksScreen() -> Element {
     let data_version = app.data_version;
     let mut filter = use_signal(|| TaskFilter::All);
 
-    let tasks = use_resource(move || {
+    let mut tasks = use_resource(move || {
         let _ = data_version();
         let selected = filter();
         let api = resource_api.clone();
@@ -157,7 +157,9 @@ pub fn TasksScreen() -> Element {
 
     let body = match tasks.cloned() {
         Some(Ok(tasks)) => rsx! { TasksView { tasks, on_open } },
-        Some(Err(error)) => rsx! { ErrorNote { kind: error.kind } },
+        Some(Err(error)) => {
+            rsx! { ErrorNote { kind: error.kind, on_retry: move |_| tasks.restart() } }
+        }
         None => rsx! { Loading {} },
     };
 

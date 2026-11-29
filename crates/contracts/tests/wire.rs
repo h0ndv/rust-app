@@ -81,6 +81,24 @@ fn download_progress_tolerates_a_missing_total() {
 }
 
 #[test]
+fn the_dashboard_carries_a_seven_day_agenda() {
+    let dto = DashboardDto::default();
+    let json = serde_json::to_value(&dto).unwrap();
+    assert!(json.get("agenda").is_some(), "agenda is part of the wire");
+
+    let day: AgendaDayDto = serde_json::from_value(serde_json::json!({
+        "date": "2026-11-28",
+        "weekday": 5,
+        "classes": [],
+        "tasks": []
+    }))
+    .unwrap();
+
+    assert_eq!(day.date, "2026-11-28");
+    assert_eq!(day.weekday, 5);
+}
+
+#[test]
 fn course_detail_ignores_fields_the_interface_does_not_read() {
     let value = serde_json::json!({
         "group": { "id": "g1", "code": "IGR-1", "name": "Ingeniería", "sections": [] },

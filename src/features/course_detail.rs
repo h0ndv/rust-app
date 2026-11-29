@@ -214,7 +214,7 @@ pub fn CourseDetailScreen(group_id: String, focus: Option<String>) -> Element {
     let resource_api = api.clone();
     let data_version = app.data_version;
     let current_group = group_id.clone();
-    let course = use_resource(use_reactive((&current_group,), move |(group_id,)| {
+    let mut course = use_resource(use_reactive((&current_group,), move |(group_id,)| {
         let _ = data_version();
         let api = resource_api.clone();
         async move { api.get_course(&group_id).await }
@@ -255,7 +255,9 @@ pub fn CourseDetailScreen(group_id: String, focus: Option<String>) -> Element {
         Some(Ok(detail)) => rsx! {
             CourseDetailView { detail, focus, on_open }
         },
-        Some(Err(error)) => rsx! { ErrorNote { kind: error.kind } },
+        Some(Err(error)) => {
+            rsx! { ErrorNote { kind: error.kind, on_retry: move |_| course.restart() } }
+        }
         None => rsx! { Loading {} },
     };
 

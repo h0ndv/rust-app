@@ -1,4 +1,4 @@
-use chrono::{Datelike, Duration, Local, Utc};
+use chrono::{Datelike, Duration, Local, NaiveDate, TimeZone, Utc};
 use contracts::{ActivityRow, CourseDetailDto, FileRow};
 use sqlx::FromRow;
 use tauri::State;
@@ -9,9 +9,9 @@ use crate::state::AppState;
 
 use super::Cmd;
 use super::dto::{
-    DashboardDto, GradeRowDto, GradeTotalDto, GradesDto, NewsItemDto, NewsKind, ResourceDto,
-    ResourceFilter, ScheduleEventDto, SearchHitDto, SearchResultsDto, SettingsDto, TaskDto,
-    TaskFilter,
+    AgendaDayDto, DashboardDto, GradeRowDto, GradeTotalDto, GradesDto, NewsItemDto, NewsKind,
+    ResourceDto, ResourceFilter, ScheduleEventDto, SearchHitDto, SearchResultsDto, SettingsDto,
+    TaskDto, TaskFilter,
 };
 
 fn fail(error: impl std::fmt::Display) -> AppError {
@@ -242,6 +242,50 @@ async fn load_schedule(state: &AppState) -> Cmd<Vec<ScheduleEventDto>> {
 
 /// Orders the week from `today` (1 = Monday) and wraps into the next one, so a
 /// Friday still sees Monday's class ahead.
+/// Today plus the next six local days. Classes come from the weekly schedule
+/// (the source has no dates); tasks come from `due_at` mapped to the local day.
+/// The window is exactly seven days so the interface can label the first two.
+pub fn build_agenda(
+    tasks: &[TaskDto],
+    schedule: &[ScheduleEventDto],
+    today: NaiveDate,
+) -> Vec<AgendaDayDto> {
+    (0..7)
+        .map(|offset| {
+            let date = today + Duration::days(offset);
+            let weekday = i64::from(date.weekday().number_from_monday());
+
+            let mut classes: Vec<ScheduleEventDto> = schedule
+                .iter()
+                .filter(|event| event.day == Some(weekday))
+                .cloned()
+                .collect();
+            classes.sort_by(|left, right| left.start.cmp(&right.start));
+
+            let due: Vec<TaskDto> = tasks
+                .iter()
+                .filter(|task| !task.submitted)
+                .filter(|task| task.due_at.and_then(local_date) == Some(date))
+                .cloned()
+                .collect();
+
+            AgendaDayDto {
+                date: date.format("%Y-%m-%d").to_string(),
+                weekday,
+                classes,
+                tasks: due,
+            }
+        })
+        .collect()
+}
+
+fn local_date(epoch: i64) -> Option<NaiveDate> {
+    Local
+        .timestamp_opt(epoch, 0)
+        .single()
+        .map(|when| when.date_naive())
+}
+
 fn next_classes(mut schedule: Vec<ScheduleEventDto>, today: i64) -> Vec<ScheduleEventDto> {
     schedule.retain(|event| event.day.is_some_and(|day| (1..=7).contains(&day)));
 
@@ -277,6 +321,7 @@ pub async fn get_dashboard(state: State<'_, AppState>) -> Cmd<DashboardDto> {
 
     let schedule = load_schedule(&state).await?;
     let today = Local::now().weekday().number_from_monday() as i64;
+    let agenda = build_agenda(&tasks, &schedule, Local::now().date_naive());
     let upcoming: Vec<ScheduleEventDto> =
         next_classes(schedule, today).into_iter().take(5).collect();
 
@@ -292,6 +337,7 @@ pub async fn get_dashboard(state: State<'_, AppState>) -> Cmd<DashboardDto> {
         due_soon,
         next_classes: upcoming,
         new_resources,
+        agenda,
     })
 }
 

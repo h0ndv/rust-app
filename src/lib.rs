@@ -8,6 +8,7 @@ pub mod features;
 pub mod format;
 pub mod i18n;
 pub mod icons;
+pub mod net;
 pub mod notifications;
 pub mod open;
 pub mod router;

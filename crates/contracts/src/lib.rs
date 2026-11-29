@@ -188,6 +188,17 @@ pub struct DashboardDto {
     pub due_soon: Vec<TaskDto>,
     pub next_classes: Vec<ScheduleEventDto>,
     pub new_resources: Vec<ResourceDto>,
+    pub agenda: Vec<AgendaDayDto>,
+}
+
+/// One local day of the home agenda: the classes that fall on that weekday and
+/// the tasks due that date. `date` is `YYYY-MM-DD` in the user's timezone.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct AgendaDayDto {
+    pub date: String,
+    pub weekday: i64,
+    pub classes: Vec<ScheduleEventDto>,
+    pub tasks: Vec<TaskDto>,
 }
 
 impl DashboardDto {

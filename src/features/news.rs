@@ -129,7 +129,7 @@ pub fn NewsScreen() -> Element {
     let data_version = app.data_version;
     let mut busy = use_signal(|| None::<String>);
 
-    let news = use_resource(move || {
+    let mut news = use_resource(move || {
         let _ = data_version();
         let api = resource_api.clone();
         async move { api.list_news().await }
@@ -156,7 +156,9 @@ pub fn NewsScreen() -> Element {
         Some(Ok(items)) => rsx! {
             NewsView { items, busy: busy(), on_acknowledge }
         },
-        Some(Err(error)) => rsx! { ErrorNote { kind: error.kind } },
+        Some(Err(error)) => {
+            rsx! { ErrorNote { kind: error.kind, on_retry: move |_| news.restart() } }
+        }
         None => rsx! { Loading {} },
     };
 

@@ -126,7 +126,7 @@ pub fn ScheduleScreen() -> Element {
     let api = app.api.clone();
     let data_version = app.data_version;
 
-    let schedule = use_resource(move || {
+    let mut schedule = use_resource(move || {
         let _ = data_version();
         let api = api.clone();
         async move { api.get_schedule().await }
@@ -134,7 +134,9 @@ pub fn ScheduleScreen() -> Element {
 
     let body = match schedule.cloned() {
         Some(Ok(events)) => rsx! { ScheduleView { events } },
-        Some(Err(error)) => rsx! { ErrorNote { kind: error.kind } },
+        Some(Err(error)) => {
+            rsx! { ErrorNote { kind: error.kind, on_retry: move |_| schedule.restart() } }
+        }
         None => rsx! { Loading {} },
     };
 

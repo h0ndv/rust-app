@@ -337,7 +337,7 @@ pub fn SettingsScreen() -> Element {
     let mut form = use_signal(|| None::<SettingsForm>);
     let mut status = use_signal(take_pending_status);
 
-    let settings = use_resource(move || {
+    let mut settings = use_resource(move || {
         let api = resource_api.clone();
         async move {
             let result = api.get_settings().await;
@@ -459,7 +459,9 @@ pub fn SettingsScreen() -> Element {
                 on_language,
             }
         },
-        (None, Some(Err(error))) => rsx! { ErrorNote { kind: error.kind } },
+        (None, Some(Err(error))) => {
+            rsx! { ErrorNote { kind: error.kind, on_retry: move |_| settings.restart() } }
+        }
         _ => rsx! { Loading {} },
     };
 

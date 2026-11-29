@@ -2,7 +2,7 @@
 
 mod common;
 
-use contracts::{DashboardDto, ResourceDto, ScheduleEventDto, TaskDto};
+use contracts::{AgendaDayDto, DashboardDto, ResourceDto, ScheduleEventDto, TaskDto};
 use dioxus::prelude::*;
 use rust_app_ui::features::home::HomeSections;
 use rust_app_ui::i18n::Language;
@@ -43,6 +43,70 @@ fn render(dashboard: DashboardDto) -> String {
     dioxus_ssr::render_element(rsx! {
         HomeSections { dashboard }
     })
+}
+
+fn agenda_day(
+    date: &str,
+    weekday: i64,
+    classes: Vec<ScheduleEventDto>,
+    tasks: Vec<TaskDto>,
+) -> AgendaDayDto {
+    AgendaDayDto {
+        date: date.into(),
+        weekday,
+        classes,
+        tasks,
+    }
+}
+
+#[test]
+fn the_agenda_labels_today_and_tomorrow() {
+    let dashboard = DashboardDto {
+        agenda: vec![
+            agenda_day(
+                "2026-11-26",
+                4,
+                vec![event("c1", "Calculo", "08:30", "09:50", Some("B-12"))],
+                vec![task("t1", "Lab 1", Some(1_795_521_600))],
+            ),
+            agenda_day(
+                "2026-11-27",
+                5,
+                Vec::new(),
+                vec![task("t2", "Essay 2", Some(1_795_521_600))],
+            ),
+            agenda_day("2026-11-28", 6, Vec::new(), Vec::new()),
+        ],
+        ..Default::default()
+    };
+
+    let html = common::with_locale(Language::En, || render(dashboard));
+
+    assert!(html.contains("Week ahead"), "html was {html}");
+    assert!(html.contains("Today · Nov 26"), "html was {html}");
+    assert!(html.contains("Tomorrow · Nov 27"), "html was {html}");
+    assert!(html.contains("Calculo"), "html was {html}");
+    assert!(html.contains("08:30 - 09:50"), "html was {html}");
+    assert!(html.contains("B-12"), "html was {html}");
+    assert!(html.contains("Lab 1"), "html was {html}");
+    assert!(html.contains("Essay 2"), "html was {html}");
+    assert!(
+        !html.contains("Nov 28"),
+        "a day without items stays hidden: {html}"
+    );
+}
+
+#[test]
+fn an_empty_agenda_hides_the_section() {
+    let dashboard = DashboardDto {
+        agenda: vec![agenda_day("2026-11-26", 4, Vec::new(), Vec::new())],
+        ..Default::default()
+    };
+
+    let html = common::with_locale(Language::En, || render(dashboard));
+
+    assert!(!html.contains("Week ahead"), "html was {html}");
+    assert!(html.contains("No data yet"), "html was {html}");
 }
 
 #[test]

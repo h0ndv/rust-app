@@ -1,10 +1,13 @@
 use contracts::{RecoveryNoticeDto, SessionState, Source};
 use dioxus::prelude::*;
 
-use crate::components::primitives::{Badge, BadgeVariant, Button, ButtonVariant, Progress};
+use crate::components::primitives::{
+    Alert, AlertVariant, Badge, BadgeVariant, Button, ButtonVariant, Progress,
+};
 use crate::components::sidebar::Sidebar;
 use crate::domain::{SyncState, source_label};
 use crate::i18n::t;
+use crate::net::use_online;
 use crate::router::Route;
 use crate::state::{
     SessionHandle, SyncController, use_due_notifications, use_session, use_sync_controller,
@@ -26,6 +29,7 @@ pub fn AppShell() -> Element {
         connect,
     } = use_session();
     use_due_notifications();
+    let online = use_online();
 
     let running = view.state == SyncState::Running;
     let source = view.source.map(source_label);
@@ -84,6 +88,8 @@ pub fn AppShell() -> Element {
                     }
                 }
                 main { class: "flex-1 overflow-auto p-6",
+                    ConnectionBanner { online: online() }
+                    SyncErrorList { errors: view.errors.clone() }
                     SessionBanner {
                         state: session,
                         connecting,
@@ -177,6 +183,41 @@ pub fn SessionBanner(
             }
         },
         SessionState::Connecting(_) => rsx! {},
+    }
+}
+
+#[component]
+pub fn ConnectionBanner(online: bool) -> Element {
+    if online {
+        return rsx! {};
+    }
+
+    rsx! {
+        Alert { variant: AlertVariant::Warning, class: "mb-6",
+            span { class: "font-medium", "{t(\"net.offlineTitle\")}" }
+            span { class: "text-xs", "{t(\"net.offlineBody\")}" }
+        }
+    }
+}
+
+/// The messages the orchestrator collected, one per failed source or course.
+/// They are technical on purpose: the interface localizes the title, not the
+/// detail, because the detail names the endpoint that failed.
+#[component]
+pub fn SyncErrorList(errors: Vec<String>) -> Element {
+    if errors.is_empty() {
+        return rsx! {};
+    }
+
+    rsx! {
+        Alert { variant: AlertVariant::Destructive, class: "mb-6",
+            span { class: "font-medium", "{t(\"shell.syncErrors\")}" }
+            ul { class: "flex flex-col gap-1 text-xs",
+                for error in errors {
+                    li { key: "{error}", "{error}" }
+                }
+            }
+        }
     }
 }
 

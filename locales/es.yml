@@ -63,6 +63,12 @@ _version: 2
   es: 'Falló la sincronización'
 'shell.syncStatus.running':
   es: 'Sincronizando'
+'shell.syncErrors':
+  es: 'La última sincronización reportó problemas:'
+'net.offlineTitle':
+  es: 'Sin conexión'
+'net.offlineBody':
+  es: 'Los datos guardados siguen disponibles; las solicitudes fallarán hasta que vuelva la red.'
 'session.disconnectedTitle':
   es: 'Sin sesión'
 'session.disconnectedBody':
@@ -137,6 +143,12 @@ _version: 2
   es: 'Qué tienes pendiente y qué viene.'
 'home.empty':
   es: 'Todavía no hay datos. Sincroniza para traer los ramos y las tareas.'
+'home.agenda':
+  es: 'La semana'
+'home.today':
+  es: 'Hoy'
+'home.tomorrow':
+  es: 'Mañana'
 'home.overdue':
   es: 'Atrasadas'
 'home.dueSoon':

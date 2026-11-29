@@ -130,7 +130,7 @@ pub fn CoursesScreen() -> Element {
     let app = use_app();
     let api = app.api.clone();
     let data_version = app.data_version;
-    let courses = use_resource(move || {
+    let mut courses = use_resource(move || {
         let _ = data_version();
         let api = api.clone();
         async move { api.list_courses().await }
@@ -138,7 +138,9 @@ pub fn CoursesScreen() -> Element {
 
     let body = match courses.cloned() {
         Some(Ok(groups)) => rsx! { CoursesView { groups } },
-        Some(Err(error)) => rsx! { ErrorNote { kind: error.kind } },
+        Some(Err(error)) => {
+            rsx! { ErrorNote { kind: error.kind, on_retry: move |_| courses.restart() } }
+        }
         None => rsx! { Loading {} },
     };
 

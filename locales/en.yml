@@ -63,6 +63,12 @@ _version: 2
   en: 'Sync failed'
 'shell.syncStatus.running':
   en: 'Syncing'
+'shell.syncErrors':
+  en: 'The last sync reported problems:'
+'net.offlineTitle':
+  en: 'No connection'
+'net.offlineBody':
+  en: 'Cached data stays available; requests will fail until the network is back.'
 'session.disconnectedTitle':
   en: 'No session'
 'session.disconnectedBody':
@@ -137,6 +143,12 @@ _version: 2
   en: 'What you have pending and what is coming.'
 'home.empty':
   en: 'No data yet. Sync to bring your courses and tasks.'
+'home.agenda':
+  en: 'Week ahead'
+'home.today':
+  en: 'Today'
+'home.tomorrow':
+  en: 'Tomorrow'
 'home.overdue':
   en: 'Overdue'
 'home.dueSoon':

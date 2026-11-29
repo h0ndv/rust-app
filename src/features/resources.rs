@@ -252,7 +252,7 @@ pub fn ResourcesScreen() -> Element {
     let data_version = app.data_version;
     let mut states = use_signal(Vec::<(String, DownloadState)>::new);
 
-    let resources = use_resource(move || {
+    let mut resources = use_resource(move || {
         let _ = data_version();
         let api = resource_api.clone();
         async move { api.list_resources(ResourceFilter::All).await }
@@ -348,7 +348,9 @@ pub fn ResourcesScreen() -> Element {
         Some(Ok(resources)) => rsx! {
             ResourcesView { resources, states: states(), on_open, on_open_file, on_download }
         },
-        Some(Err(error)) => rsx! { ErrorNote { kind: error.kind } },
+        Some(Err(error)) => {
+            rsx! { ErrorNote { kind: error.kind, on_retry: move |_| resources.restart() } }
+        }
         None => rsx! { Loading {} },
     };
 

@@ -11,6 +11,8 @@ pub use primitives::{
     Separator, Spinner,
 };
 pub use screen::{EmptyNote, ErrorNote, Loading, Screen};
-pub use shell::{AppShell, RecoveryBanner, SessionBanner, SyncBadge};
+pub use shell::{
+    AppShell, ConnectionBanner, RecoveryBanner, SessionBanner, SyncBadge, SyncErrorList,
+};
 pub use sidebar::{NavItem, Sidebar, nav_items};
 pub use toast::{Toast, ToastKind, ToastSink, ToastStore, ToastViewport};

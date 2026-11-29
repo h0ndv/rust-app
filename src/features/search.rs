@@ -93,7 +93,7 @@ pub fn SearchScreen() -> Element {
     let mut input = use_signal(String::new);
     let mut query = use_signal(String::new);
 
-    let results = use_resource(move || {
+    let mut results = use_resource(move || {
         let _ = data_version();
         let query = query();
         let api = resource_api.clone();
@@ -117,7 +117,9 @@ pub fn SearchScreen() -> Element {
     } else {
         match results.cloned() {
             Some(Some(Ok(results))) => rsx! { SearchResultsView { results } },
-            Some(Some(Err(error))) => rsx! { ErrorNote { kind: error.kind } },
+            Some(Some(Err(error))) => {
+                rsx! { ErrorNote { kind: error.kind, on_retry: move |_| results.restart() } }
+            }
             _ => rsx! { Loading {} },
         }
     };

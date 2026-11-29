@@ -2,7 +2,7 @@
 
 mod common;
 
-use rust_app_ui::format::{format_date, format_grade, format_size, weekdays};
+use rust_app_ui::format::{format_agenda_date, format_date, format_grade, format_size, weekdays};
 use rust_app_ui::i18n::Language;
 
 #[test]
@@ -82,4 +82,11 @@ fn weekdays_start_on_monday() {
     assert_eq!(english[6], "Sunday");
     assert_eq!(spanish[0].to_lowercase(), "lunes");
     assert_eq!(spanish[6].to_lowercase(), "domingo");
+}
+
+#[test]
+fn agenda_dates_keep_the_day_first_in_spanish() {
+    assert_eq!(format_agenda_date("2026-11-28", Language::En), "Nov 28");
+    assert_eq!(format_agenda_date("2026-11-28", Language::Es), "28-nov");
+    assert_eq!(format_agenda_date("nope", Language::En), "nope");
 }

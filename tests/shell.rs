@@ -6,10 +6,19 @@ use std::str::FromStr;
 
 use contracts::{RecoveryNoticeDto, SessionState, Source};
 use dioxus::prelude::*;
-use rust_app_ui::components::{LanguageSelect, RecoveryBanner, SessionBanner, SyncBadge};
+use rust_app_ui::components::{
+    ConnectionBanner, LanguageSelect, RecoveryBanner, SessionBanner, SyncBadge, SyncErrorList,
+};
 use rust_app_ui::domain::SyncState;
 use rust_app_ui::i18n::Language;
 use rust_app_ui::router::Route;
+
+#[component]
+fn SyncErrorListHarness(errors: Vec<String>) -> Element {
+    rsx! {
+        SyncErrorList { errors }
+    }
+}
 
 #[component]
 fn SessionBannerHarness(state: Option<SessionState>, connecting: bool) -> Element {
@@ -161,4 +170,48 @@ fn recovery_banner_shows_the_backup_path_and_dismisses() {
 
     assert!(html.contains("panel.db.corrupt-1"), "html was {html}");
     assert!(html.contains("Dismiss"), "html was {html}");
+}
+
+#[test]
+fn sync_errors_name_the_failed_sources() {
+    let html = common::with_locale(Language::En, || {
+        dioxus_ssr::render_element(rsx! {
+            SyncErrorListHarness {
+                errors: vec![
+                    "moodle pagina 22053263: timeout".into(),
+                    "banner notas: offline".into(),
+                ],
+            }
+        })
+    });
+
+    assert!(html.contains("problems"), "html was {html}");
+    assert!(html.contains("moodle pagina 22053263"), "html was {html}");
+    assert!(html.contains("banner notas"), "html was {html}");
+    assert_eq!(html.matches("<li").count(), 2, "html was {html}");
+}
+
+#[test]
+fn sync_errors_stay_hidden_without_failures() {
+    let html = common::with_locale(Language::En, || {
+        dioxus_ssr::render_element(rsx! {
+            SyncErrorListHarness { errors: Vec::new() }
+        })
+    });
+
+    assert!(html.is_empty(), "html was {html}");
+}
+
+#[test]
+fn an_offline_shell_warns_about_the_connection() {
+    let offline = common::with_locale(Language::En, || {
+        dioxus_ssr::render_element(rsx! { ConnectionBanner { online: false } })
+    });
+    let online = common::with_locale(Language::En, || {
+        dioxus_ssr::render_element(rsx! { ConnectionBanner { online: true } })
+    });
+
+    assert!(offline.contains("No connection"), "html was {offline}");
+    assert!(offline.contains("network"), "html was {offline}");
+    assert!(online.is_empty(), "html was {online}");
 }

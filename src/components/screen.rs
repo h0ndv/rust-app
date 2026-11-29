@@ -1,5 +1,6 @@
 use dioxus::prelude::*;
 
+use crate::components::primitives::{Button, ButtonVariant};
 use crate::error::{ERROR_KEY, ErrorKind};
 use crate::i18n::t;
 
@@ -31,19 +32,31 @@ pub fn Screen(
 #[component]
 pub fn Loading() -> Element {
     rsx! {
-        p { class: "text-sm text-muted-foreground", "{t(\"common.loading\")}" }
+        div { class: "flex flex-col gap-2", aria_busy: "true",
+            span { class: "sr-only", "{t(\"common.loading\")}" }
+            for _ in 0..3 {
+                div { class: "h-4 animate-pulse rounded-md bg-muted" }
+            }
+        }
     }
 }
 
 #[component]
-pub fn ErrorNote(kind: ErrorKind) -> Element {
+pub fn ErrorNote(kind: ErrorKind, #[props(default)] on_retry: Option<EventHandler<()>>) -> Element {
     let message = t(ERROR_KEY[kind as usize]);
 
     rsx! {
-        p {
+        div {
             role: "alert",
-            class: "rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive",
-            "{message}"
+            class: "flex flex-wrap items-center gap-3 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive",
+            span { class: "min-w-0 flex-1", "{message}" }
+            if let Some(on_retry) = on_retry {
+                Button {
+                    variant: ButtonVariant::Outline,
+                    onclick: move |_| on_retry.call(()),
+                    "{t(\"common.retry\")}"
+                }
+            }
         }
     }
 }

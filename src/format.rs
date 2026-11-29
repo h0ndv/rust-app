@@ -96,6 +96,22 @@ pub fn format_size(bytes: Option<i64>, locale: Language) -> String {
     )
 }
 
+/// `YYYY-MM-DD` as the agenda stores it, in the same order as the rest of the
+/// dates: month first in English, day first in Spanish.
+pub fn format_agenda_date(date: &str, locale: Language) -> String {
+    let Ok(date) = NaiveDate::parse_from_str(date, "%Y-%m-%d") else {
+        return date.to_string();
+    };
+
+    let pattern = match locale {
+        Language::En => "%b %d",
+        Language::Es => "%d-%b",
+    };
+
+    date.format_localized(pattern, chrono_locale(locale))
+        .to_string()
+}
+
 pub fn weekdays(locale: Language) -> [String; 7] {
     // 2024-01-01 was a Monday, so the array keeps the UI order.
     let monday = NaiveDate::from_ymd_opt(2024, 1, 1).expect("a valid reference date");
