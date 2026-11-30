@@ -144,6 +144,29 @@ async fn creates_all_tables() {
 }
 
 #[tokio::test]
+async fn the_growing_queries_have_their_indexes() {
+    let pool = test_pool().await;
+    let indexes: Vec<String> = sqlx::query_scalar(
+        "SELECT name FROM sqlite_master WHERE type='index' AND name LIKE 'idx_%'",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+
+    for index in [
+        "idx_activities_course_live_due",
+        "idx_files_live_name",
+        "idx_grade_items_term_source",
+        "idx_grade_components_term_position",
+        "idx_sync_runs_started",
+        "idx_courses_banner_crn",
+        "idx_announcements_unread",
+    ] {
+        assert!(indexes.iter().any(|name| name == index), "missing {index}");
+    }
+}
+
+#[tokio::test]
 async fn the_saved_language_defaults_to_english_and_is_normalized() {
     let pool = test_pool().await;
     let repo = Repo::new(pool.clone());
