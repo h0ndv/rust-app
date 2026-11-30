@@ -133,6 +133,8 @@ pub fn run() {
             commands::search,
             commands::recent_searches,
             commands::get_settings,
+            commands::list_sync_runs,
+            commands::list_archive,
             commands::save_settings,
             commands::set_language,
             commands::set_window_theme,
@@ -147,6 +149,7 @@ pub fn run() {
             commands::export_calendar,
             commands::clear_downloads,
             commands::recovery_notice,
+            commands::reset_onboarding,
             commands::clear_data
         ])
         .run(tauri::generate_context!())

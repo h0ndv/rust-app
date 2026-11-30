@@ -77,21 +77,52 @@ const CLEAR_ORDER: [&str; 17] = [
     "sync_runs",
 ];
 
-/// Deletes the local data. The WebView2 profile is left untouched.
-#[tauri::command]
-pub async fn clear_data(state: State<'_, AppState>) -> Cmd<u64> {
+/// Deletes every local table except the settings. Returns the rows removed.
+pub async fn clear_local_tables(pool: &sqlx::SqlitePool) -> Cmd<u64> {
     let mut deleted = 0u64;
-
-    let paths = state.repo.downloaded_paths().await?;
-    let _ = clear_recorded_paths(&paths).await;
 
     for table in CLEAR_ORDER {
         let result = sqlx::query(&format!("DELETE FROM {table}"))
-            .execute(&state.pool)
+            .execute(pool)
             .await
             .map_err(|error| AppError::Internal(error.to_string()))?;
         deleted += result.rows_affected();
     }
+
+    Ok(deleted)
+}
+
+async fn clear_local(state: &AppState) -> Cmd<u64> {
+    let paths = state.repo.downloaded_paths().await?;
+    let _ = clear_recorded_paths(&paths).await;
+
+    clear_local_tables(&state.pool).await
+}
+
+/// Deletes the local data. The WebView2 profile is left untouched.
+#[tauri::command]
+pub async fn clear_data(state: State<'_, AppState>) -> Cmd<u64> {
+    clear_local(&state).await
+}
+
+/// Deletes the local data and the WebView2 browsing data, then marks the
+/// session as disconnected. The interface reloads, so startup sees no data
+/// and no session and shows the onboarding again.
+#[tauri::command]
+pub async fn reset_onboarding(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    session: State<'_, std::sync::Arc<crate::auth::SessionManager>>,
+) -> Cmd<u64> {
+    let deleted = clear_local(&state).await?;
+    session.forget().await;
+
+    let window = app
+        .get_webview_window(crate::auth::MAIN_WINDOW)
+        .ok_or_else(|| AppError::Internal("no main window available".into()))?;
+    window
+        .clear_all_browsing_data()
+        .map_err(|error| AppError::Internal(error.to_string()))?;
 
     Ok(deleted)
 }

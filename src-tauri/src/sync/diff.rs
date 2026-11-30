@@ -100,3 +100,49 @@ pub async fn archive_stale(pool: &SqlitePool, now: DateTime<Utc>) -> Result<u64,
 
     Ok(activities + files)
 }
+
+/// Deletes archived tasks and resources older than the retention window. A
+/// window of zero keeps everything.
+pub async fn purge_archived(
+    pool: &SqlitePool,
+    now: DateTime<Utc>,
+    days: u32,
+) -> Result<u64, AppError> {
+    if days == 0 {
+        return Ok(0);
+    }
+
+    let cutoff = (now - Duration::days(i64::from(days))).to_rfc3339();
+
+    let paths: Vec<String> = sqlx::query_scalar(
+        "SELECT local_path FROM files
+         WHERE archived_at IS NOT NULL AND archived_at < ? AND local_path IS NOT NULL",
+    )
+    .bind(&cutoff)
+    .fetch_all(pool)
+    .await
+    .map_err(|e| AppError::Internal(format!("could not read the downloaded copies: {e}")))?;
+
+    // The copy belongs to the record: keep the folder free of orphans. A file
+    // locked by another program stays on disk; the row still goes.
+    for path in &paths {
+        let _ = tokio::fs::remove_file(path).await;
+    }
+
+    let files = sqlx::query("DELETE FROM files WHERE archived_at IS NOT NULL AND archived_at < ?")
+        .bind(&cutoff)
+        .execute(pool)
+        .await
+        .map_err(|e| AppError::Internal(format!("could not purge resources: {e}")))?
+        .rows_affected();
+
+    let activities =
+        sqlx::query("DELETE FROM activities WHERE archived_at IS NOT NULL AND archived_at < ?")
+            .bind(&cutoff)
+            .execute(pool)
+            .await
+            .map_err(|e| AppError::Internal(format!("could not purge tasks: {e}")))?
+            .rows_affected();
+
+    Ok(activities + files)
+}

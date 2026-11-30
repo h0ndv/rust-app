@@ -138,6 +138,26 @@ struct TotalRow {
 }
 
 #[derive(FromRow)]
+struct SyncRunRow {
+    id: String,
+    started_at: String,
+    finished_at: Option<String>,
+    status: String,
+    requests: i64,
+    errors_json: Option<String>,
+}
+
+#[derive(FromRow)]
+struct ArchiveRow {
+    id: String,
+    kind: String,
+    name: String,
+    course: String,
+    archived_at: String,
+    url: Option<String>,
+}
+
+#[derive(FromRow)]
 struct NewsRow {
     kind: String,
     id: String,
@@ -808,6 +828,82 @@ pub async fn export_calendar(state: State<'_, AppState>) -> Cmd<String> {
     Ok(path.display().to_string())
 }
 
+/// Newest first, capped so the Settings screen stays small. A stored payload
+/// that does not decode leaves the run without errors rather than failing.
+pub async fn load_sync_runs(
+    pool: &sqlx::SqlitePool,
+    limit: i64,
+) -> Cmd<Vec<contracts::SyncRunDto>> {
+    let limit = limit.clamp(1, 100);
+    let rows: Vec<SyncRunRow> = sqlx::query_as(
+        "SELECT id, started_at, finished_at, status, requests, errors_json
+             FROM sync_runs ORDER BY started_at DESC LIMIT ?",
+    )
+    .bind(limit)
+    .fetch_all(pool)
+    .await
+    .map_err(fail)?;
+
+    Ok(rows
+        .into_iter()
+        .map(|row| contracts::SyncRunDto {
+            id: row.id,
+            started_at: row.started_at,
+            finished_at: row.finished_at,
+            status: row.status,
+            requests: row.requests,
+            errors: row
+                .errors_json
+                .and_then(|json| serde_json::from_str(&json).ok())
+                .unwrap_or_default(),
+        })
+        .collect())
+}
+
+#[tauri::command]
+pub async fn list_sync_runs(
+    state: State<'_, AppState>,
+    limit: Option<i64>,
+) -> Cmd<Vec<contracts::SyncRunDto>> {
+    load_sync_runs(&state.pool, limit.unwrap_or(10)).await
+}
+
+/// Everything the sources stopped publishing, newest first. The rows stay
+/// until the retention window purges them.
+pub async fn load_archive(pool: &sqlx::SqlitePool) -> Cmd<Vec<contracts::ArchiveEntryDto>> {
+    let rows: Vec<ArchiveRow> = sqlx::query_as(
+        "SELECT a.id, 'task' AS kind, a.name, c.fullname AS course, a.archived_at, a.url
+         FROM activities a JOIN courses c ON c.id = a.course_id
+         WHERE a.archived_at IS NOT NULL
+         UNION ALL
+         SELECT f.id, 'resource' AS kind, f.name, COALESCE(c.fullname, '') AS course,
+                f.archived_at, f.url
+         FROM files f LEFT JOIN courses c ON c.id = f.course_id
+         WHERE f.archived_at IS NOT NULL
+         ORDER BY archived_at DESC, name",
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(fail)?;
+
+    Ok(rows
+        .into_iter()
+        .map(|row| contracts::ArchiveEntryDto {
+            id: row.id,
+            kind: row.kind,
+            name: row.name,
+            course: row.course,
+            archived_at: row.archived_at,
+            url: row.url,
+        })
+        .collect())
+}
+
+#[tauri::command]
+pub async fn list_archive(state: State<'_, AppState>) -> Cmd<Vec<contracts::ArchiveEntryDto>> {
+    load_archive(&state.pool).await
+}
+
 #[tauri::command]
 pub async fn get_settings(state: State<'_, AppState>) -> Cmd<SettingsDto> {
     let rows: Vec<(String, String)> = sqlx::query_as("SELECT key, value FROM settings")
@@ -819,6 +915,11 @@ pub async fn get_settings(state: State<'_, AppState>) -> Cmd<SettingsDto> {
     for (key, value) in rows {
         match key.as_str() {
             "sync_interval_minutes" => settings.sync_interval_minutes = value.parse().unwrap_or(30),
+            "archive_retention_days" => {
+                settings.archive_retention_days = value
+                    .parse()
+                    .unwrap_or_else(|_| contracts::default_archive_retention_days())
+            }
             "downloads_dir" => settings.downloads_dir = value,
             "theme" => settings.theme = value,
             "notifications" => settings.notifications = value == "true",
@@ -843,6 +944,10 @@ pub async fn save_settings(state: State<'_, AppState>, settings: SettingsDto) ->
         (
             "sync_interval_minutes",
             settings.sync_interval_minutes.to_string(),
+        ),
+        (
+            "archive_retention_days",
+            settings.archive_retention_days.to_string(),
         ),
         ("downloads_dir", settings.downloads_dir),
         ("theme", settings.theme),
@@ -1171,5 +1276,79 @@ mod tests {
                 ("theme".to_string(), "dark".to_string()),
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn recent_sync_runs_decode_their_errors_newest_first() {
+        let pool = crate::db::connect(std::path::Path::new(":memory:"))
+            .await
+            .unwrap();
+        crate::db::migrate(&pool).await.unwrap();
+
+        for (id, started, status, errors) in [
+            ("run-1", "2026-11-27T10:00:00Z", "ok", None),
+            (
+                "run-2",
+                "2026-11-28T10:00:00Z",
+                "partial",
+                Some(r#"["banner: no session"]"#),
+            ),
+        ] {
+            sqlx::query(
+                "INSERT INTO sync_runs (id, started_at, status, requests, errors_json)
+                 VALUES (?, ?, ?, 7, ?)",
+            )
+            .bind(id)
+            .bind(started)
+            .bind(status)
+            .bind(errors)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+
+        let runs = load_sync_runs(&pool, 10).await.unwrap();
+
+        assert_eq!(runs.len(), 2);
+        assert_eq!(runs[0].id, "run-2");
+        assert_eq!(runs[0].status, "partial");
+        assert_eq!(runs[0].requests, 7);
+        assert_eq!(runs[0].errors, ["banner: no session"]);
+        assert!(runs[1].errors.is_empty());
+
+        assert_eq!(load_sync_runs(&pool, 1).await.unwrap().len(), 1);
+        assert_eq!(load_sync_runs(&pool, 0).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_archive_lists_archived_tasks_and_files_newest_first() {
+        let pool = crate::db::connect(std::path::Path::new(":memory:"))
+            .await
+            .unwrap();
+        crate::db::migrate(&pool).await.unwrap();
+
+        for statement in [
+            "INSERT INTO course_groups (id, code, name) VALUES ('g1', 'IGR-1', 'Mineria')",
+            "INSERT INTO courses (id, group_id, source, fullname) VALUES ('c1', 'g1', 'moodle', 'Mineria')",
+            "INSERT INTO activities (id, course_id, name, modtype, url, archived_at)
+             VALUES ('task-1', 'c1', 'Taller 1', 'assign', 'https://x/t1', '2026-11-20T10:00:00Z')",
+            "INSERT INTO activities (id, course_id, name, modtype)
+             VALUES ('task-live', 'c1', 'Vigente', 'assign')",
+            "INSERT INTO files (id, course_id, name, url, kind, archived_at)
+             VALUES ('file-1', 'c1', 'Guia.pdf', 'https://x/g', 'file', '2026-11-25T10:00:00Z')",
+        ] {
+            sqlx::query(statement).execute(&pool).await.unwrap();
+        }
+
+        let rows = load_archive(&pool).await.unwrap();
+
+        assert_eq!(
+            rows.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(),
+            ["file-1", "task-1"]
+        );
+        assert_eq!(rows[0].kind, "resource");
+        assert_eq!(rows[0].course, "Mineria");
+        assert_eq!(rows[0].url.as_deref(), Some("https://x/g"));
+        assert_eq!(rows[1].kind, "task");
     }
 }

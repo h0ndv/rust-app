@@ -1,6 +1,7 @@
 use dioxus::prelude::*;
 
 use crate::components::AppShell;
+use crate::features::archive::ArchiveScreen;
 use crate::features::course_detail::CourseDetailScreen;
 use crate::features::courses::CoursesScreen;
 use crate::features::grades::GradesScreen;
@@ -32,6 +33,8 @@ pub enum Route {
     Schedule {},
     #[route("/novedades", NewsScreen)]
     News {},
+    #[route("/archivo", ArchiveScreen)]
+    Archive {},
     #[route("/buscar?:q", SearchScreen)]
     Search { q: Option<String> },
     #[route("/ajustes", SettingsScreen)]

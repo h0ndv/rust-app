@@ -135,6 +135,12 @@ impl SessionManager {
         self.emit(&state);
     }
 
+    /// Drops the in-memory session after the browsing data is cleared, so the
+    /// next startup reads it as disconnected instead of trusting stale state.
+    pub async fn forget(&self) {
+        self.set_state(SessionState::Disconnected).await;
+    }
+
     fn emit(&self, state: &SessionState) {
         let Some(emitter) = &self.emitter else {
             return;

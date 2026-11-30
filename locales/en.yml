@@ -43,10 +43,30 @@ _version: 2
   en: 'Schedule'
 'nav.news':
   en: 'News'
+'nav.archive':
+  en: 'Archive'
 'nav.search':
   en: 'Search'
 'nav.settings':
   en: 'Settings'
+'archive.title':
+  en: 'Archive'
+'archive.subtitle':
+  en: 'Tasks and resources the sources no longer publish.'
+'archive.empty':
+  en: 'Nothing archived yet.'
+'archive.name':
+  en: 'Name'
+'archive.course':
+  en: 'Course'
+'archive.kind':
+  en: 'Type'
+'archive.archivedAt':
+  en: 'Archived'
+'archive.kinds.task':
+  en: 'Task'
+'archive.kinds.resource':
+  en: 'Resource'
 'shell.navigation':
   en: 'Navigation'
 'shell.expand':
@@ -375,6 +395,10 @@ _version: 2
   en: 'Language'
 'settings.syncInterval':
   en: 'Sync interval (minutes)'
+'settings.archiveRetention':
+  en: 'Keep archived items (days)'
+'settings.archiveRetentionHint':
+  en: '0 keeps them forever, downloaded copies included.'
 'settings.downloadsDir':
   en: 'Downloads folder'
 'settings.openDownloadsFolder':
@@ -417,6 +441,28 @@ _version: 2
   en: 'Calendar saved to %{path}'
 'settings.calendarFailed':
   en: 'Could not write the calendar.'
+'settings.syncRunsTitle':
+  en: 'Recent syncs'
+'settings.syncRunsEmpty':
+  en: 'No syncs yet.'
+'settings.syncRequests':
+  en: '%{count} requests'
+'settings.syncErrors':
+  en: '%{count} error'
+'settings.syncErrors.one':
+  en: '%{count} error'
+'settings.syncErrors.other':
+  en: '%{count} errors'
+'settings.resetTitle':
+  en: 'Start over'
+'settings.resetBody':
+  en: 'Deletes the local data, closes the session and returns to the welcome screen.'
+'settings.resetButton':
+  en: 'Start over'
+'settings.resetConfirm':
+  en: 'The local data and the session will be deleted. Continue?'
+'settings.resetFailed':
+  en: 'The reset failed.'
 'settings.clearTitle':
   en: 'Local data'
 'settings.clearBody':

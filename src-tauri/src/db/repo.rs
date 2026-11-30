@@ -89,6 +89,20 @@ impl Repo {
             .clamp(5, 24 * 60))
     }
 
+    /// Days an archived task or resource is kept before the sync purges it.
+    /// Zero means keep everything.
+    pub async fn archive_retention_days(&self) -> Result<u32, AppError> {
+        let value: Option<String> = sqlx::query_scalar("SELECT value FROM settings WHERE key = ?")
+            .bind("archive_retention_days")
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|e| AppError::Internal(format!("could not read the retention: {e}")))?;
+
+        Ok(value
+            .and_then(|value| value.trim().parse::<u32>().ok())
+            .unwrap_or(90))
+    }
+
     /// The interface language saved in Settings. The tray reads it once at
     /// startup, so the native menu matches before the webview exists.
     pub async fn language(&self) -> Result<String, AppError> {

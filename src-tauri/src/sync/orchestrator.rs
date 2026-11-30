@@ -257,13 +257,13 @@ impl SyncOrchestrator {
                     moodle_courses = courses;
                     successes += 1;
                 }
-                Err(error) => errors.push(format!("moodle cursos: {error}")),
+                Err(error) => errors.push(format!("moodle courses: {error}")),
             }
             match self.deps.moodle.calendar().await {
                 Ok(events) => {
                     calendar = due_dates(&events);
                 }
-                Err(error) => errors.push(format!("moodle calendario: {error}")),
+                Err(error) => errors.push(format!("moodle calendar: {error}")),
             }
         }
         step += 1;
@@ -272,11 +272,11 @@ impl SyncOrchestrator {
         let mut synced_courses: Vec<String> = Vec::new();
         for course in &moodle_courses {
             if token.is_cancelled() {
-                errors.push("cancelada".into());
+                errors.push("cancelled".into());
                 break;
             }
             if let Err(error) = self.sync_course(course, &calendar, &mut errors).await {
-                errors.push(format!("moodle curso {}: {error}", course.id));
+                errors.push(format!("moodle course {}: {error}", course.id));
                 continue;
             }
             synced_courses.push(format!("moodle:{}", course.id));
@@ -295,10 +295,10 @@ impl SyncOrchestrator {
                     successes += 1;
                     match self.deps.ellucian.schedule(&classes).await {
                         Ok(events) => schedule = events,
-                        Err(error) => errors.push(format!("ellucian horario: {error}")),
+                        Err(error) => errors.push(format!("ellucian schedule: {error}")),
                     }
                 }
-                Err(error) => errors.push(format!("ellucian clases: {error}")),
+                Err(error) => errors.push(format!("ellucian classes: {error}")),
             }
         }
         step += 1;
@@ -313,7 +313,7 @@ impl SyncOrchestrator {
                     banner_grades = grades;
                     successes += 1;
                 }
-                Err(error) => errors.push(format!("banner notas: {error}")),
+                Err(error) => errors.push(format!("banner grades: {error}")),
             }
         }
         step += 1;
@@ -335,7 +335,7 @@ impl SyncOrchestrator {
                             continue;
                         }
                         Ok(None) => {}
-                        Err(error) => errors.push(format!("curso {crn}: {error}")),
+                        Err(error) => errors.push(format!("course {crn}: {error}")),
                     }
                 }
                 by_crn.insert(crn, row.id.clone());
@@ -355,7 +355,7 @@ impl SyncOrchestrator {
             .persist_grades(&banner_grades, &by_crn, &mut errors)
             .await
         {
-            errors.push(format!("notas: {error}"));
+            errors.push(format!("grades: {error}"));
         }
         self.persist_components(&banner_grades, &by_crn, &mut errors)
             .await;
@@ -366,7 +366,7 @@ impl SyncOrchestrator {
             .persist_schedule(&classes, &schedule, &by_crn, &mut errors)
             .await
         {
-            errors.push(format!("horario: {error}"));
+            errors.push(format!("schedule: {error}"));
         }
         step += 1;
         self.publish(progress(step), None, errors.clone());
@@ -374,14 +374,23 @@ impl SyncOrchestrator {
         let stamp = Utc::now().to_rfc3339();
         for course_id in &synced_courses {
             if let Err(error) = repo.set_course_synced(course_id, &stamp).await {
-                errors.push(format!("curso {course_id}: {error}"));
+                errors.push(format!("course {course_id}: {error}"));
             }
         }
 
         match diff::archive_stale(repo.pool(), Utc::now()).await {
             Ok(0) => {}
             Ok(archived) => tracing::debug!(archived, "archived stale items"),
-            Err(error) => errors.push(format!("archivado: {error}")),
+            Err(error) => errors.push(format!("archive: {error}")),
+        }
+
+        match repo.archive_retention_days().await {
+            Ok(days) => match diff::purge_archived(repo.pool(), Utc::now(), days).await {
+                Ok(0) => {}
+                Ok(purged) => tracing::debug!(purged, "purged archived items"),
+                Err(error) => errors.push(format!("retention: {error}")),
+            },
+            Err(error) => errors.push(format!("retention: {error}")),
         }
 
         let state = if errors.is_empty() {
@@ -469,7 +478,7 @@ impl SyncOrchestrator {
                     )
                     .await
                 {
-                    errors.push(format!("moodle actividad {}: {error}", activity.cmid));
+                    errors.push(format!("moodle activity {}: {error}", activity.cmid));
                 }
             }
         }
@@ -502,7 +511,7 @@ impl SyncOrchestrator {
                     }
                 }
             }
-            Err(error) => errors.push(format!("moodle anuncios {}: {error}", course.id)),
+            Err(error) => errors.push(format!("moodle announcements {}: {error}", course.id)),
         }
 
         if let Some(term) = shortname_term(&course.shortname) {
@@ -567,7 +576,7 @@ impl SyncOrchestrator {
         if needs_page && !is_resource && !activity.url.is_empty() {
             match self.deps.moodle.activity(&activity.url).await {
                 Ok(fetched) => page = fetched,
-                Err(error) => errors.push(format!("moodle pagina {}: {error}", activity.cmid)),
+                Err(error) => errors.push(format!("moodle page {}: {error}", activity.cmid)),
             }
         }
 
@@ -737,7 +746,7 @@ impl SyncOrchestrator {
                 })
                 .await
             {
-                errors.push(format!("nota {}: {error}", grade.crn));
+                errors.push(format!("grade {}: {error}", grade.crn));
             }
 
             if let Err(error) = repo
@@ -776,7 +785,7 @@ impl SyncOrchestrator {
             let components = match self.deps.banner.components(&grade.term, &grade.crn).await {
                 Ok(components) => components,
                 Err(error) => {
-                    errors.push(format!("componentes {}: {error}", grade.crn));
+                    errors.push(format!("components {}: {error}", grade.crn));
                     continue;
                 }
             };
@@ -813,7 +822,7 @@ impl SyncOrchestrator {
                 .replace_grade_components(course_id, &grade.term, &grade.crn, &rows)
                 .await
             {
-                errors.push(format!("componentes {}: {error}", grade.crn));
+                errors.push(format!("components {}: {error}", grade.crn));
             }
         }
     }
@@ -859,7 +868,7 @@ impl SyncOrchestrator {
                 })
                 .await
             {
-                errors.push(format!("bloque {}: {error}", event.id));
+                errors.push(format!("block {}: {error}", event.id));
             }
         }
 

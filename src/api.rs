@@ -2,9 +2,9 @@ use std::future::Future;
 use std::rc::Rc;
 
 use contracts::{
-    CourseDetailDto, CourseGroupDto, DashboardDto, GradesDto, NewsItemDto, NewsKind,
-    RecoveryNoticeDto, ResourceDto, ResourceFilter, ScheduleEventDto, SearchResultsDto,
-    SessionState, SettingsDto, Source, SyncStatus, TaskDto, TaskFilter,
+    ArchiveEntryDto, CourseDetailDto, CourseGroupDto, DashboardDto, GradesDto, NewsItemDto,
+    NewsKind, RecoveryNoticeDto, ResourceDto, ResourceFilter, ScheduleEventDto, SearchResultsDto,
+    SessionState, SettingsDto, Source, SyncRunDto, SyncStatus, TaskDto, TaskFilter,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -131,6 +131,14 @@ impl Api {
         self.call("get_settings", json!({}))
     }
 
+    pub fn list_sync_runs(&self) -> impl Future<Output = Result<Vec<SyncRunDto>, UiError>> {
+        self.call("list_sync_runs", json!({ "limit": 10 }))
+    }
+
+    pub fn list_archive(&self) -> impl Future<Output = Result<Vec<ArchiveEntryDto>, UiError>> {
+        self.call("list_archive", json!({}))
+    }
+
     pub fn recovery_notice(
         &self,
     ) -> impl Future<Output = Result<Option<RecoveryNoticeDto>, UiError>> {
@@ -166,6 +174,10 @@ impl Api {
 
     pub fn clear_data(&self) -> impl Future<Output = Result<u64, UiError>> {
         self.call("clear_data", json!({}))
+    }
+
+    pub fn reset_onboarding(&self) -> impl Future<Output = Result<u64, UiError>> {
+        self.call("reset_onboarding", json!({}))
     }
 
     pub fn export_data(&self) -> impl Future<Output = Result<String, UiError>> {

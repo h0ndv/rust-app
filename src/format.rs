@@ -69,6 +69,19 @@ pub fn format_date_local(epoch: Option<i64>, locale: Language) -> String {
     format_date(epoch, locale, 0)
 }
 
+/// An RFC 3339 timestamp as a local date. Text that does not parse is shown as
+/// it came, so a stored value never disappears.
+pub fn format_stamp(stamp: &str, locale: Language) -> String {
+    let epoch = DateTime::parse_from_rfc3339(stamp)
+        .map(|date| date.timestamp())
+        .ok();
+
+    match epoch {
+        Some(epoch) => format_date_local(Some(epoch), locale),
+        None => stamp.to_string(),
+    }
+}
+
 pub fn format_grade(value: Option<f64>, locale: Language) -> String {
     let Some(value) = value else {
         return t("common.notPublished");

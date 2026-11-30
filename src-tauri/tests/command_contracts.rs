@@ -47,6 +47,7 @@ fn grades_separate_banner_from_moodle() {
 fn settings_have_default_values() {
     let dto = rust_app_lib::commands::dto::SettingsDto::default();
     assert_eq!(dto.sync_interval_minutes, 30);
+    assert_eq!(dto.archive_retention_days, 90);
     assert_eq!(dto.theme, "system");
     assert!(dto.notifications);
     assert_eq!(dto.language, "en");

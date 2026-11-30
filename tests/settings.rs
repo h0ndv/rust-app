@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use common::FakeTransport;
-use contracts::{SessionState, SettingsDto};
+use contracts::{SessionState, SettingsDto, SyncRunDto};
 use dioxus::core::NoOpMutations;
 use dioxus::prelude::*;
 use rust_app_ui::api::Api;
@@ -27,6 +27,7 @@ use serde_json::{Value, json};
 fn settings() -> SettingsDto {
     SettingsDto {
         sync_interval_minutes: 30,
+        archive_retention_days: 90,
         downloads_dir: "C:\\Downloads".into(),
         theme: "system".into(),
         notifications: false,
@@ -46,17 +47,25 @@ fn block_on<T>(future: impl Future<Output = T>) -> T {
 }
 
 #[component]
-fn ViewHarness(form: SettingsForm, #[props(default)] status: Option<SettingsStatus>) -> Element {
+fn ViewHarness(
+    form: SettingsForm,
+    #[props(default)] status: Option<SettingsStatus>,
+    #[props(default)] runs: Vec<SyncRunDto>,
+    #[props(default)] runs_error: Option<rust_app_ui::error::ErrorKind>,
+) -> Element {
     rsx! {
         SettingsView {
             form,
             status,
+            runs,
+            runs_error,
             on_change: |_| {},
             on_save: |_| {},
             on_export: |_| {},
             on_export_calendar: |_| {},
             on_clear: |_| {},
             on_clear_downloads: |_| {},
+            on_reset: |_| {},
             on_open_folder: |_| {},
             on_language: |_| {},
         }
@@ -66,6 +75,12 @@ fn ViewHarness(form: SettingsForm, #[props(default)] status: Option<SettingsStat
 fn render_view(form: SettingsForm, status: Option<SettingsStatus>) -> String {
     dioxus_ssr::render_element(rsx! {
         ViewHarness { form, status }
+    })
+}
+
+fn render_view_with_runs(form: SettingsForm, runs: Vec<SyncRunDto>) -> String {
+    dioxus_ssr::render_element(rsx! {
+        ViewHarness { form, runs }
     })
 }
 
@@ -108,6 +123,39 @@ fn mounted(transport: FakeTransport) -> VirtualDom {
     vdom.render_immediate(&mut NoOpMutations);
 
     vdom
+}
+
+#[derive(Props, Clone)]
+struct RoutedProps {
+    transport: Rc<RoutedTransport>,
+}
+
+impl PartialEq for RoutedProps {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.transport, &other.transport)
+    }
+}
+
+fn routed_screen(props: RoutedProps) -> Element {
+    let transport: Rc<dyn Transport> = props.transport.clone();
+    let api = use_hook(|| Api::new(transport));
+    let toasts = use_hook(ToastStore::new);
+    let sync = use_signal(SyncView::default);
+    let session = use_signal(|| None::<SessionState>);
+    let data_version = use_signal(|| 0u64);
+    let language = use_signal(|| Language::En);
+    use_context_provider(|| AppContext {
+        api,
+        sync,
+        session,
+        data_version,
+        toasts,
+        language,
+    });
+
+    rsx! {
+        SettingsScreen {}
+    }
 }
 
 #[derive(Clone)]
@@ -154,6 +202,42 @@ fn form_round_trips_the_settings_dto() {
 }
 
 #[test]
+fn the_form_shows_the_archive_retention_days() {
+    let mut form = form();
+    form.archive_retention_days = 30;
+
+    let html = common::with_locale(Language::En, || render_view(form, None));
+
+    assert!(
+        html.contains("Keep archived items (days)"),
+        "html was {html}"
+    );
+    assert!(html.contains("value=\"30\""), "html was {html}");
+    assert!(html.contains("0 keeps them forever"), "html was {html}");
+}
+
+#[test]
+fn the_view_lists_the_recent_syncs_and_their_errors() {
+    let runs = vec![SyncRunDto {
+        id: "run-1".into(),
+        started_at: "2026-11-28T10:00:00Z".into(),
+        status: "partial".into(),
+        requests: 12,
+        errors: vec!["banner: no session".into()],
+        ..Default::default()
+    }];
+
+    let html = common::with_locale(Language::En, || render_view_with_runs(form(), runs));
+
+    assert!(html.contains("Recent syncs"), "html was {html}");
+    assert!(html.contains("Nov 28"), "html was {html}");
+    assert!(html.contains("Partial sync"), "html was {html}");
+    assert!(html.contains("12 requests"), "html was {html}");
+    assert!(html.contains("1 error"), "html was {html}");
+    assert!(html.contains("banner: no session"), "html was {html}");
+}
+
+#[test]
 fn form_normalizes_unknown_preferences() {
     let form = SettingsForm::from(SettingsDto {
         theme: "midnight".into(),
@@ -196,6 +280,7 @@ fn every_status_maps_to_its_catalog_key() {
         SettingsStatus::ClearDownloadsFailed.key(),
         "settings.clearDownloadsFailed"
     );
+    assert_eq!(SettingsStatus::ResetFailed.key(), "settings.resetFailed");
     assert_eq!(SettingsStatus::Cleared(3).key(), "settings.cleared");
     assert_eq!(
         SettingsStatus::DownloadsCleared(2).key(),
@@ -347,15 +432,56 @@ fn the_screen_fetches_the_settings_and_fills_the_form() {
         dioxus_ssr::render(&vdom)
     });
 
-    assert_eq!(
-        fake.calls(),
-        vec![("get_settings".to_string(), json!({}))],
-        "html was {html}"
+    let calls = fake.calls();
+    assert!(
+        calls.contains(&("get_settings".to_string(), json!({}))),
+        "calls were {calls:?}"
+    );
+    assert!(
+        calls.contains(&("list_sync_runs".to_string(), json!({ "limit": 10 }))),
+        "calls were {calls:?}"
     );
     assert!(html.contains("Everything is stored on this computer."));
     assert!(html.contains("value=\"30\""), "html was {html}");
     assert!(html.contains("C:\\Downloads"), "html was {html}");
     assert!(html.contains(">Save<"), "html was {html}");
+}
+
+#[test]
+fn the_screen_lists_the_fetched_sync_runs() {
+    let transport = Rc::new(RoutedTransport::new(vec![
+        (
+            "get_settings",
+            serde_json::to_value(settings()).expect("settings payload"),
+        ),
+        (
+            "list_sync_runs",
+            json!([{
+                "id": "run-1",
+                "started_at": "2026-11-28T10:00:00Z",
+                "finished_at": "2026-11-28T10:01:00Z",
+                "status": "partial",
+                "requests": 12,
+                "errors": ["banner: no session"]
+            }]),
+        ),
+    ]));
+    let html = common::with_locale(Language::En, || {
+        let mut vdom = VirtualDom::new_with_props(
+            routed_screen,
+            RoutedProps {
+                transport: transport.clone(),
+            },
+        );
+        vdom.rebuild(&mut NoOpMutations);
+        vdom.render_immediate(&mut NoOpMutations);
+        vdom.render_immediate(&mut NoOpMutations);
+        dioxus_ssr::render(&vdom)
+    });
+
+    assert!(html.contains("Partial sync"), "html was {html}");
+    assert!(html.contains("12 requests"), "html was {html}");
+    assert!(html.contains("banner: no session"), "html was {html}");
 }
 
 #[test]
@@ -394,6 +520,7 @@ fn saving_sends_the_whole_dto_and_switches_the_locale() {
             json!({
                 "settings": {
                     "sync_interval_minutes": 45,
+                    "archive_retention_days": 90,
                     "downloads_dir": "D:\\Moodle",
                     "theme": "dark",
                     "notifications": false,
@@ -503,6 +630,15 @@ async fn clearing_data_reports_the_deleted_count() {
 }
 
 #[tokio::test]
+async fn resetting_sends_the_command_and_returns_the_count() {
+    let fake = FakeTransport::ok(json!(7));
+    let api = Api::new(Rc::new(fake.clone()));
+
+    assert_eq!(api.reset_onboarding().await.unwrap(), 7);
+    assert_eq!(fake.last_command(), "reset_onboarding");
+}
+
+#[tokio::test]
 async fn a_rejected_clear_reports_failure() {
     let fake = FakeTransport::err(json!({
         "kind": "internal",
@@ -541,6 +677,17 @@ async fn a_rejected_clear_downloads_reports_failure() {
 #[test]
 fn destructive_actions_stay_unconfirmed_outside_the_webview() {
     assert!(!confirm_clear("Local data will be deleted. Continue?"));
+}
+
+#[test]
+fn the_view_offers_the_reset_and_explains_it() {
+    let html = common::with_locale(Language::En, || render_view(form(), None));
+
+    assert!(html.contains("Start over"), "html was {html}");
+    assert!(
+        html.contains("returns to the welcome screen"),
+        "html was {html}"
+    );
 }
 
 #[test]

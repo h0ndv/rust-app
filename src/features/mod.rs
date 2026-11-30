@@ -1,3 +1,4 @@
+pub mod archive;
 pub mod course_detail;
 pub mod courses;
 pub mod grades;

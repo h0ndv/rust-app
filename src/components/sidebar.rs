@@ -11,7 +11,7 @@ pub struct NavItem {
     pub icon: fn(&str) -> Element,
 }
 
-pub fn nav_items() -> [NavItem; 9] {
+pub fn nav_items() -> [NavItem; 10] {
     [
         NavItem {
             route: Route::Home {},
@@ -47,6 +47,11 @@ pub fn nav_items() -> [NavItem; 9] {
             route: Route::News {},
             label_key: "nav.news",
             icon: icons::newspaper,
+        },
+        NavItem {
+            route: Route::Archive {},
+            label_key: "nav.archive",
+            icon: icons::archive,
         },
         NavItem {
             route: Route::Search { q: None },

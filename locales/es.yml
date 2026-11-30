@@ -43,10 +43,30 @@ _version: 2
   es: 'Horario'
 'nav.news':
   es: 'Novedades'
+'nav.archive':
+  es: 'Archivo'
 'nav.search':
   es: 'Buscador'
 'nav.settings':
   es: 'Ajustes'
+'archive.title':
+  es: 'Archivo'
+'archive.subtitle':
+  es: 'Tareas y recursos que las fuentes ya no publican.'
+'archive.empty':
+  es: 'Aún no hay nada archivado.'
+'archive.name':
+  es: 'Nombre'
+'archive.course':
+  es: 'Ramo'
+'archive.kind':
+  es: 'Tipo'
+'archive.archivedAt':
+  es: 'Archivado'
+'archive.kinds.task':
+  es: 'Tarea'
+'archive.kinds.resource':
+  es: 'Recurso'
 'shell.navigation':
   es: 'Navegación'
 'shell.expand':
@@ -375,6 +395,10 @@ _version: 2
   es: 'Idioma'
 'settings.syncInterval':
   es: 'Intervalo de sincronización (minutos)'
+'settings.archiveRetention':
+  es: 'Conservar archivados (días)'
+'settings.archiveRetentionHint':
+  es: '0 los conserva para siempre, incluidas las copias descargadas.'
 'settings.downloadsDir':
   es: 'Carpeta de descargas'
 'settings.openDownloadsFolder':
@@ -417,6 +441,28 @@ _version: 2
   es: 'Calendario guardado en %{path}'
 'settings.calendarFailed':
   es: 'No se pudo escribir el calendario.'
+'settings.syncRunsTitle':
+  es: 'Sincronizaciones recientes'
+'settings.syncRunsEmpty':
+  es: 'Aún no hay sincronizaciones.'
+'settings.syncRequests':
+  es: '%{count} solicitudes'
+'settings.syncErrors':
+  es: '%{count} error'
+'settings.syncErrors.one':
+  es: '%{count} error'
+'settings.syncErrors.other':
+  es: '%{count} errores'
+'settings.resetTitle':
+  es: 'Empezar de nuevo'
+'settings.resetBody':
+  es: 'Borra los datos locales, cierra la sesión y vuelve a la pantalla de bienvenida.'
+'settings.resetButton':
+  es: 'Empezar de nuevo'
+'settings.resetConfirm':
+  es: 'Se borrarán los datos locales y la sesión. ¿Continuar?'
+'settings.resetFailed':
+  es: 'No se pudo reiniciar.'
 'settings.clearTitle':
   es: 'Datos locales'
 'settings.clearBody':

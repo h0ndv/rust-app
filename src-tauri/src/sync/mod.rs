@@ -5,7 +5,7 @@ pub mod sources;
 
 pub use crate::events::EventEmitter;
 pub use contracts::{SyncRun, SyncStatus, SyncStatusKind};
-pub use diff::{acknowledge, archive_stale, is_baseline, mark_new};
+pub use diff::{acknowledge, archive_stale, is_baseline, mark_new, purge_archived};
 pub use downloads::{Downloads, safe_name};
 pub use orchestrator::SyncOrchestrator;
 pub use sources::{

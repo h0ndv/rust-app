@@ -160,6 +160,9 @@ async fn every_command_is_sent_with_its_expected_name_and_arguments() {
     let _ = api
         .send_notification("Lab due", "Lab 1 is due tomorrow")
         .await;
+    let _ = api.list_sync_runs().await;
+    let _ = api.list_archive().await;
+    let _ = api.reset_onboarding().await;
 
     let expected: Vec<(String, Value)> = vec![
         ("connect".into(), json!({ "source": "moodle" })),
@@ -189,6 +192,7 @@ async fn every_command_is_sent_with_its_expected_name_and_arguments() {
             json!({
                 "settings": {
                     "sync_interval_minutes": 30,
+                    "archive_retention_days": 90,
                     "downloads_dir": "",
                     "theme": "system",
                     "notifications": true,
@@ -212,6 +216,9 @@ async fn every_command_is_sent_with_its_expected_name_and_arguments() {
             "send_notification".into(),
             json!({ "title": "Lab due", "body": "Lab 1 is due tomorrow" }),
         ),
+        ("list_sync_runs".into(), json!({ "limit": 10 })),
+        ("list_archive".into(), json!({})),
+        ("reset_onboarding".into(), json!({})),
     ];
 
     assert_eq!(fake.calls(), expected);

@@ -264,19 +264,49 @@ pub struct RecoveryNoticeDto {
     pub reason: String,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SyncRunDto {
+    pub id: String,
+    pub started_at: String,
+    pub finished_at: Option<String>,
+    pub status: String,
+    pub requests: i64,
+    #[serde(default)]
+    pub errors: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ArchiveEntryDto {
+    pub id: String,
+    /// `task` or `resource`.
+    pub kind: String,
+    pub name: String,
+    pub course: String,
+    pub archived_at: String,
+    pub url: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SettingsDto {
     pub sync_interval_minutes: u32,
+    /// Days an archived task or resource is kept; zero keeps everything.
+    #[serde(default = "default_archive_retention_days")]
+    pub archive_retention_days: u32,
     pub downloads_dir: String,
     pub theme: String,
     pub notifications: bool,
     pub language: String,
 }
 
+pub const fn default_archive_retention_days() -> u32 {
+    90
+}
+
 impl Default for SettingsDto {
     fn default() -> Self {
         Self {
             sync_interval_minutes: 30,
+            archive_retention_days: default_archive_retention_days(),
             downloads_dir: String::new(),
             theme: "system".into(),
             notifications: true,

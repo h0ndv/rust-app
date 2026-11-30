@@ -64,6 +64,7 @@ fn every_top_level_route_round_trips_its_path() {
         (Route::Grades {}, "/notas"),
         (Route::Schedule {}, "/horario"),
         (Route::News {}, "/novedades"),
+        (Route::Archive {}, "/archivo"),
         (Route::Search { q: None }, "/buscar"),
         (Route::Settings {}, "/ajustes"),
     ];
