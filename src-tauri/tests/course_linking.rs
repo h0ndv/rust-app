@@ -219,10 +219,21 @@ async fn course_detail_brings_tasks_schedule_and_resources() {
     .await
     .unwrap();
 
+    sqlx::query(
+        "INSERT INTO grade_totals (course_id, term, total, max_total, source)
+         VALUES ('moodle:821065', '202620', 6.2, 7.0, 'banner')",
+    )
+    .execute(repo.pool())
+    .await
+    .unwrap();
+
     let detail = repo.get_course_detail("IGR-00167").await.unwrap();
     assert_eq!(detail.group.code, "IGR-00167");
     assert_eq!(detail.tasks.len(), 1);
     assert_eq!(detail.resources.len(), 1);
+    assert_eq!(detail.totals.len(), 1);
+    assert_eq!(detail.totals[0].source, "banner");
+    assert_eq!(detail.totals[0].total, Some(6.2));
     assert_eq!(detail.schedule.len(), 1);
     assert_eq!(detail.schedule[0].room.as_deref(), Some("Sala 401"));
 

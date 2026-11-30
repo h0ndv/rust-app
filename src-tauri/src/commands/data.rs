@@ -393,6 +393,8 @@ fn component_dto(row: crate::db::models::GradeComponent) -> contracts::GradeComp
 }
 
 pub fn to_contract(detail: crate::db::repo::CourseDetailDto) -> CourseDetailDto {
+    let course = detail.group.name.clone();
+
     CourseDetailDto {
         group: detail.group,
         topics: detail
@@ -437,6 +439,16 @@ pub fn to_contract(detail: crate::db::repo::CourseDetailDto) -> CourseDetailDto 
                 name: row.name,
                 grade: row.grade,
                 max_grade: row.max_grade,
+                source: row.source,
+            })
+            .collect(),
+        totals: detail
+            .totals
+            .into_iter()
+            .map(|row| contracts::GradeTotalDto {
+                course: course.clone(),
+                total: row.total,
+                max_total: row.max_total,
                 source: row.source,
             })
             .collect(),
@@ -966,7 +978,7 @@ mod tests {
     }
 
     fn sample_detail() -> crate::db::repo::CourseDetailDto {
-        use crate::db::models::{Activity, FileItem, GradeItem, ScheduleEvent};
+        use crate::db::models::{Activity, FileItem, GradeItem, GradeTotal, ScheduleEvent};
 
         crate::db::repo::CourseDetailDto {
             group: CourseGroupDto {
@@ -1028,6 +1040,14 @@ mod tests {
                 source: "banner".into(),
                 raw_json: Some("{}".into()),
             }],
+            totals: vec![GradeTotal {
+                course_id: "course-1".into(),
+                term: "202620".into(),
+                total: Some(6.5),
+                max_total: Some(7.0),
+                source: "banner".into(),
+                updated_at: Some("2026-11-24T10:00:00Z".into()),
+            }],
             components: Vec::new(),
             schedule: vec![ScheduleEvent {
                 id: "slot-1".into(),
@@ -1057,6 +1077,9 @@ mod tests {
         assert_eq!(parsed.tasks.len(), 1);
         assert_eq!(parsed.resources.len(), 1);
         assert_eq!(parsed.grades.len(), 1);
+        assert_eq!(parsed.totals.len(), 1);
+        assert_eq!(parsed.totals[0].source, "banner");
+        assert_eq!(parsed.totals[0].course, "Calculo I");
         assert_eq!(parsed.schedule.len(), 1);
         assert_eq!(parsed.tasks[0].status.as_deref(), Some("overdue"));
         assert_eq!(

@@ -6,7 +6,7 @@ use std::str::FromStr;
 
 use contracts::{
     ActivityRow, CourseDetailDto, CourseGroupDto, CourseSectionDto, FileRow, GradeComponentDto,
-    GradeRow, ScheduleRow, TopicDto,
+    GradeRow, GradeTotalDto, ScheduleRow, TopicDto,
 };
 use dioxus::prelude::*;
 use rust_app_ui::features::course_detail::{
@@ -71,6 +71,7 @@ fn detail() -> CourseDetailDto {
             source: "banner".into(),
         }],
         components: Vec::new(),
+        totals: Vec::new(),
         schedule: vec![
             ScheduleRow {
                 id: "h1".into(),
@@ -547,4 +548,35 @@ fn no_components_shows_the_empty_state() {
         html.contains("Banner has not published grade components"),
         "html was {html}"
     );
+}
+
+fn total(source: &str, value: f64) -> GradeTotalDto {
+    GradeTotalDto {
+        course: "Mineria de Datos".into(),
+        total: Some(value),
+        max_total: Some(7.0),
+        source: source.into(),
+    }
+}
+
+#[test]
+fn the_detail_shows_banner_and_moodle_totals_apart() {
+    let mut detail = detail();
+    detail.totals = vec![total("banner", 6.5), total("moodle", 5.5)];
+
+    let html = common::with_locale(Language::En, || render(detail, None));
+
+    assert!(html.contains("Official grade"), "html was {html}");
+    assert!(html.contains("Moodle total"), "html was {html}");
+    assert!(html.contains("6.5 / 7.0"), "html was {html}");
+    assert!(html.contains("5.5 / 7.0"), "html was {html}");
+    assert!(!html.contains("6.0"), "a total was averaged: {html}");
+}
+
+#[test]
+fn no_totals_renders_no_summary() {
+    let html = common::with_locale(Language::En, || render(detail(), None));
+
+    assert!(!html.contains("Official grade"), "html was {html}");
+    assert!(!html.contains("Moodle total"), "html was {html}");
 }

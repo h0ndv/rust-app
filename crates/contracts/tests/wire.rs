@@ -120,7 +120,7 @@ fn course_detail_ignores_fields_the_interface_does_not_read() {
 }
 
 #[test]
-fn course_detail_without_components_or_topics_reads_as_empty() {
+fn course_detail_without_optional_lists_reads_as_empty() {
     let value = serde_json::json!({
         "group": { "id": "g1", "code": "IGR-1", "name": "Ingeniería", "sections": [] },
         "tasks": [], "resources": [], "grades": [], "schedule": []
@@ -129,4 +129,5 @@ fn course_detail_without_components_or_topics_reads_as_empty() {
     let detail: CourseDetailDto = serde_json::from_value(value).unwrap();
     assert!(detail.components.is_empty());
     assert!(detail.topics.is_empty());
+    assert!(detail.totals.is_empty());
 }

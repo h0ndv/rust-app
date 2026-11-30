@@ -1,6 +1,6 @@
 use contracts::{
     ActivityRow, CourseDetailDto, CourseSectionDto, FileRow, GradeComponentDto, GradeRow,
-    ScheduleRow, TopicDto,
+    GradeTotalDto, ScheduleRow, TopicDto,
 };
 use dioxus::prelude::*;
 
@@ -378,6 +378,26 @@ fn GradeEntry(grade: GradeRow, language: Language) -> Element {
     }
 }
 
+fn total_label(source: &str) -> String {
+    match source {
+        "banner" => t("grades.official"),
+        "moodle" => t("grades.moodleTotal"),
+        _ => source.to_string(),
+    }
+}
+
+/// Banner and Moodle stay apart: each total is shown as sent, never combined.
+fn total_value(total: &GradeTotalDto, language: Language) -> String {
+    match total.max_total {
+        Some(max) => format!(
+            "{} / {}",
+            format_grade(total.total, language),
+            format_grade(Some(max), language)
+        ),
+        None => format_grade(total.total, language),
+    }
+}
+
 #[component]
 fn ScheduleEntry(block: ScheduleRow) -> Element {
     let title = if block.title.is_empty() {
@@ -415,6 +435,7 @@ pub fn CourseDetailView(
         tasks,
         resources,
         grades,
+        totals,
         components,
         schedule,
     } = detail;
@@ -479,12 +500,28 @@ pub fn CourseDetailView(
 
             section { class: "flex flex-col gap-2",
                 h3 { class: "text-sm font-semibold", "{t(\"courseDetail.grades\")}" }
-                if grades.is_empty() {
+                if totals.is_empty() && grades.is_empty() {
                     EmptyNote { "{t(\"courseDetail.noGrades\")}" }
                 } else {
-                    ul { class: "flex flex-col divide-y divide-border rounded-lg border border-border",
-                        for grade in grades {
-                            GradeEntry { key: "{grade.id}", grade, language }
+                    if !totals.is_empty() {
+                        dl { class: "flex flex-wrap gap-6 rounded-lg border border-border px-3 py-3 text-sm",
+                            for total in totals {
+                                div { key: "{total.source}", class: "flex flex-col gap-1",
+                                    dt { class: "text-xs text-muted-foreground",
+                                        "{total_label(&total.source)}"
+                                    }
+                                    dd { class: "font-medium tabular-nums",
+                                        "{total_value(&total, language)}"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if !grades.is_empty() {
+                        ul { class: "flex flex-col divide-y divide-border rounded-lg border border-border",
+                            for grade in grades {
+                                GradeEntry { key: "{grade.id}", grade, language }
+                            }
                         }
                     }
                 }

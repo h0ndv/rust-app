@@ -385,6 +385,8 @@ pub struct CourseDetailDto {
     pub resources: Vec<FileRow>,
     pub grades: Vec<GradeRow>,
     #[serde(default)]
+    pub totals: Vec<GradeTotalDto>,
+    #[serde(default)]
     pub components: Vec<GradeComponentDto>,
     pub schedule: Vec<ScheduleRow>,
 }

@@ -36,6 +36,7 @@ pub struct CourseDetailDto {
     pub tasks: Vec<Activity>,
     pub resources: Vec<FileItem>,
     pub grades: Vec<GradeItem>,
+    pub totals: Vec<GradeTotal>,
     pub components: Vec<GradeComponent>,
     pub schedule: Vec<ScheduleEvent>,
 }
@@ -305,6 +306,17 @@ impl Repo {
         .await
         .map_err(|e| AppError::Internal(format!("could not read the grades: {e}")))?;
 
+        let totals: Vec<GradeTotal> = sqlx::query_as(
+            "SELECT t.* FROM grade_totals t
+             JOIN courses c ON c.id = t.course_id
+             WHERE c.group_id = ?
+             ORDER BY t.source",
+        )
+        .bind(&group.id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| AppError::Internal(format!("could not read the grade totals: {e}")))?;
+
         let components: Vec<GradeComponent> = sqlx::query_as(
             "SELECT g.* FROM grade_components g
              JOIN courses c ON c.id = g.course_id
@@ -338,6 +350,7 @@ impl Repo {
             tasks,
             resources,
             grades,
+            totals,
             components,
             schedule,
         })
