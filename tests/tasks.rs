@@ -24,7 +24,7 @@ fn task(id: &str, status: &str) -> TaskDto {
 #[component]
 fn TasksHarness(tasks: Vec<TaskDto>) -> Element {
     rsx! {
-        TasksView { tasks, on_open: |_| {} }
+        TasksView { tasks, on_open: |_| {}, on_detail: |_| {} }
     }
 }
 
@@ -158,4 +158,51 @@ fn the_copy_and_the_grade_follow_the_locale() {
     assert!(html.contains("6,5"), "html was {html}");
     assert!(html.contains("Abrir"), "html was {html}");
     assert!(!html.contains("6.5"), "html was {html}");
+}
+
+#[test]
+fn a_row_shows_the_section_and_opens_the_detail() {
+    let mut sectioned = task("assign:9", "pendiente");
+    sectioned.title = "Taller".into();
+    sectioned.course_section = Some("00G".into());
+
+    let html = common::with_locale(Language::Es, || render(vec![sectioned]));
+
+    assert!(html.contains("00G"), "html was {html}");
+    assert!(html.contains("Ver detalle"), "html was {html}");
+    assert!(
+        html.contains("aria-label=\"Ver detalle: Taller\""),
+        "html was {html}"
+    );
+}
+
+#[test]
+fn a_row_shows_the_course_shortname() {
+    let mut shortnamed = task("assign:9", "pendiente");
+    shortnamed.course_section = Some("00G".into());
+    shortnamed.course_shortname = Some("30061.202620".into());
+
+    let html = common::with_locale(Language::Es, || render(vec![shortnamed]));
+
+    assert!(html.contains("00G"), "html was {html}");
+    assert!(html.contains("30061.202620"), "html was {html}");
+    assert!(
+        html.contains(">30061.202620</span>"),
+        "the shortname is a badge, not the title: {html}"
+    );
+}
+
+#[test]
+fn only_assignment_tasks_offer_the_detail_button() {
+    let assignable = task("assign:1", "pendiente");
+    let quiz = task("quiz:2", "pendiente");
+
+    let html = common::with_locale(Language::Es, || render(vec![assignable, quiz]));
+
+    assert_eq!(
+        html.matches(">Ver detalle</button>").count(),
+        1,
+        "html was {html}"
+    );
+    assert!(html.contains("assign:1"), "html was {html}");
 }

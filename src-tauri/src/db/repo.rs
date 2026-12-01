@@ -41,6 +41,18 @@ pub struct CourseDetailDto {
     pub schedule: Vec<ScheduleEvent>,
 }
 
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct ActivitySnapshot {
+    pub content_hash: Option<String>,
+    pub submitted: Option<bool>,
+    pub graded: Option<bool>,
+    pub grade: Option<f64>,
+    pub open_at: Option<i64>,
+    pub due_at: Option<i64>,
+    pub cutoff_at: Option<i64>,
+    pub description: String,
+}
+
 #[derive(sqlx::FromRow)]
 struct SectionRow {
     id: String,
@@ -765,17 +777,19 @@ impl Repo {
         .map(|_| ())
     }
 
-    /// Stored hash and submission state, to avoid re-requesting the page of an
-    /// activity that did not change.
-    pub async fn activity_state(
-        &self,
-        id: &str,
-    ) -> Result<Option<(Option<String>, Option<bool>)>, AppError> {
-        sqlx::query_as("SELECT content_hash, submitted FROM activities WHERE id = ?")
-            .bind(id)
-            .fetch_optional(&self.pool)
-            .await
-            .map_err(|e| AppError::Internal(format!("could not read the activity: {e}")))
+    /// Stored hash, submission state and page-derived values, to avoid
+    /// re-requesting the page of an activity that did not change without
+    /// losing what the last parse stored.
+    pub async fn activity_state(&self, id: &str) -> Result<Option<ActivitySnapshot>, AppError> {
+        sqlx::query_as(
+            "SELECT content_hash, submitted, graded, grade, open_at, due_at, cutoff_at,
+                    description
+             FROM activities WHERE id = ?",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| AppError::Internal(format!("could not read the activity: {e}")))
     }
 
     pub async fn set_course_synced(&self, course_id: &str, at: &str) -> Result<(), AppError> {

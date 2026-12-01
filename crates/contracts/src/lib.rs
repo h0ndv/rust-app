@@ -134,6 +134,174 @@ pub struct TaskDto {
     pub grade: Option<f64>,
     pub url: Option<String>,
     pub is_new: bool,
+    #[serde(default)]
+    pub course_section: Option<String>,
+    #[serde(default)]
+    pub course_shortname: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct TaskCourseDto {
+    pub group_id: String,
+    pub group_name: String,
+    pub section: Option<String>,
+    pub shortname: Option<String>,
+    pub fullname: String,
+    pub teacher: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct AssignmentFileDto {
+    pub name: String,
+    pub url: String,
+    pub mimetype: Option<String>,
+    pub size: Option<i64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SubmissionFileDto {
+    pub name: String,
+    pub size: Option<i64>,
+    pub url: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SubmissionCommentDto {
+    pub id: String,
+    pub content: String,
+    pub time: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SubmissionState {
+    #[default]
+    New,
+    Draft,
+    Submitted,
+    Reopened,
+    Graded,
+    Closed,
+    NotOpen,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SubmissionDto {
+    pub state: SubmissionState,
+    pub can_edit: bool,
+    pub group_submission: bool,
+    pub files: Vec<SubmissionFileDto>,
+    pub online_text: Option<String>,
+    pub comments: Vec<SubmissionCommentDto>,
+    pub comment_enabled: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SubmissionFormDto {
+    pub session_id: String,
+    pub has_files: bool,
+    pub has_online_text: bool,
+    pub online_text: String,
+    pub existing_files: Vec<SubmissionFileDto>,
+    pub max_files: Option<i64>,
+    pub max_bytes: Option<i64>,
+    pub max_area_bytes: Option<i64>,
+    pub accepted_types: Vec<String>,
+    pub requires_statement: bool,
+    pub statement_html: Option<String>,
+    pub can_comment: bool,
+    pub expires_at: i64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct GradingDto {
+    pub grade: Option<f64>,
+    pub status: String,
+    pub graded_on: Option<String>,
+    pub feedback_html: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct TaskDetailDto {
+    pub id: String,
+    pub title: String,
+    pub course: TaskCourseDto,
+    pub status: Option<String>,
+    pub submitted: bool,
+    pub graded: bool,
+    pub grade: Option<f64>,
+    pub open_at: Option<i64>,
+    pub due_at: Option<i64>,
+    pub cutoff_at: Option<i64>,
+    pub description_html: String,
+    pub attachments: Vec<AssignmentFileDto>,
+    pub submission: SubmissionDto,
+    pub grading: Option<GradingDto>,
+    pub form: Option<SubmissionFormDto>,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PickedFileDto {
+    pub path: String,
+    pub name: String,
+    pub size: i64,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SubmitState {
+    #[default]
+    Failed,
+    Submitted,
+    DraftNotConfirmed,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SubmitOutcome {
+    pub state: SubmitState,
+    pub code: Option<String>,
+    pub message: Option<String>,
+    pub detail: Option<TaskDetailDto>,
+}
+
+/// The answer to opening the editor. An expected refusal is a value, not an
+/// error: the UI switches on `code` instead of parsing an English `message`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct StartResultDto {
+    /// The stable code of a refusal (`closed`, `not_open`, `not_editable`,
+    /// `group_not_supported`, `in_flight`, `session_expired`); `None` when the
+    /// form is present.
+    pub code: Option<String>,
+    pub message: Option<String>,
+    pub form: Option<SubmissionFormDto>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct UploadResultDto {
+    pub code: Option<String>,
+    pub message: Option<String>,
+    pub file: Option<SubmissionFileDto>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct DeleteResultDto {
+    pub code: Option<String>,
+    pub message: Option<String>,
+    pub files: Vec<SubmissionFileDto>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct PickResultDto {
+    pub code: Option<String>,
+    pub message: Option<String>,
+    pub files: Vec<PickedFileDto>,
+    /// Picked entries the backend could not use (a directory, an unreadable
+    /// path). The UI reports them instead of pretending the selection was
+    /// complete; the reason itself is not user-facing.
+    #[serde(default)]
+    pub skipped: usize,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

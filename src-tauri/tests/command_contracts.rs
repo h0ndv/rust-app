@@ -1,4 +1,7 @@
-use rust_app_lib::commands::dto::{DashboardDto, GradesDto, NewsKind, ResourceFilter, TaskFilter};
+use rust_app_lib::commands::dto::{
+    DashboardDto, GradesDto, NewsKind, ResourceFilter, SubmissionFormDto, SubmissionState,
+    SubmitState, TaskDetailDto, TaskDto, TaskFilter,
+};
 
 #[test]
 fn dashboard_serializes_expected_fields() {
@@ -51,4 +54,79 @@ fn settings_have_default_values() {
     assert_eq!(dto.theme, "system");
     assert!(dto.notifications);
     assert_eq!(dto.language, "en");
+}
+
+#[test]
+fn task_detail_wire_shape_is_stable() {
+    let detail = TaskDetailDto::default();
+    let json = serde_json::to_value(&detail).unwrap();
+
+    for key in [
+        "id",
+        "title",
+        "course",
+        "status",
+        "submitted",
+        "graded",
+        "grade",
+        "open_at",
+        "due_at",
+        "cutoff_at",
+        "description_html",
+        "attachments",
+        "submission",
+        "grading",
+        "form",
+        "warnings",
+    ] {
+        assert!(json.get(key).is_some(), "missing {key}");
+    }
+    assert_eq!(json["submission"]["state"], "new");
+    assert_eq!(json["submission"]["files"], serde_json::json!([]));
+}
+
+#[test]
+fn submission_and_submit_states_are_snake_case() {
+    assert_eq!(
+        serde_json::to_value(SubmissionState::Draft).unwrap(),
+        "draft"
+    );
+    assert_eq!(
+        serde_json::to_value(SubmissionState::NotOpen).unwrap(),
+        "not_open"
+    );
+    assert_eq!(serde_json::to_value(SubmitState::Failed).unwrap(), "failed");
+    assert_eq!(
+        serde_json::to_value(SubmitState::DraftNotConfirmed).unwrap(),
+        "draft_not_confirmed"
+    );
+}
+
+#[test]
+fn task_dto_tolerates_old_payloads_without_course_context() {
+    let task: TaskDto = serde_json::from_value(serde_json::json!({
+        "id": "assign:1",
+        "course_id": "c1",
+        "course_name": "Mineria de Datos",
+        "title": "Actividad 1",
+        "due_at": null,
+        "status": null,
+        "submitted": false,
+        "grade": null,
+        "url": null,
+        "is_new": false
+    }))
+    .unwrap();
+
+    assert_eq!(task.course_section, None);
+    assert_eq!(task.course_shortname, None);
+}
+
+#[test]
+fn submission_form_defaults_have_no_session() {
+    let form = SubmissionFormDto::default();
+    assert!(form.session_id.is_empty());
+    assert!(!form.has_files);
+    assert!(!form.has_online_text);
+    assert_eq!(form.max_files, None);
 }

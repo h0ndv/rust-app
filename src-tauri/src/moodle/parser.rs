@@ -5,8 +5,8 @@ use serde_json::Value;
 
 use crate::error::AppError;
 use crate::moodle::models::{
-    MoodleActivity, MoodleAnnouncement, MoodleAssignment, MoodleCourse, MoodleEvent, MoodleFile,
-    MoodleGradeTotal, MoodleSection,
+    AssignmentState, MoodleActivity, MoodleAnnouncement, MoodleAssignment, MoodleCourse,
+    MoodleEvent, MoodleFile, MoodleGradeTotal, MoodleSection,
 };
 
 const LOGIN_ERRORS: [&str; 5] = [
@@ -488,23 +488,56 @@ pub fn parse_grade_total_html(html: &str) -> Result<MoodleGradeTotal, AppError> 
         .ok_or_else(|| AppError::Parse("missing course total".into()))
 }
 
-fn parse_activity_dates(doc: &Html) -> (Option<i64>, Option<i64>) {
+pub fn parse_submission_state(value: &str) -> AssignmentState {
+    let lower = value.to_lowercase();
+    match lower.as_str() {
+        // The page of an older pack says "Entregado"; `no entregado` is caught
+        // by the New arm below, so it must not match here.
+        "enviado" | "entregado" => AssignmentState::Submitted,
+        s if s.contains("borrador") => AssignmentState::Draft,
+        s if s.contains("reabierto") => AssignmentState::Reopened,
+        s if s.contains("enviado para calificar") => AssignmentState::Submitted,
+        s if s.contains("no se han realizado")
+            || s.contains("no se ha realizado")
+            || s.contains("no entregado") =>
+        {
+            AssignmentState::New
+        }
+        _ => AssignmentState::Unknown,
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AssignmentDates {
+    pub open_at: Option<i64>,
+    pub due_at: Option<i64>,
+    pub cutoff_at: Option<i64>,
+}
+
+pub fn parse_activity_dates(html: &str) -> AssignmentDates {
+    let doc = Html::parse_document(html);
+    dates_from_doc(&doc)
+}
+
+fn dates_from_doc(doc: &Html) -> AssignmentDates {
     let block = doc
         .select(&selector("[data-region=\"activity-dates\"]"))
         .next()
         .or_else(|| doc.select(&selector(".activity-dates")).next());
 
     let Some(block) = block else {
-        return (None, None);
+        return AssignmentDates::default();
     };
     let text = text_of(block);
     if text.is_empty() {
-        return (None, None);
+        return AssignmentDates::default();
     }
 
-    let due_at = labelled_date(&text, "Cierre");
-    let cutoff_at = labelled_date(&text, "Corte");
-    (due_at, cutoff_at)
+    AssignmentDates {
+        open_at: labelled_date(&text, "Apertura"),
+        due_at: labelled_date(&text, "Cierre"),
+        cutoff_at: labelled_date(&text, "Corte"),
+    }
 }
 
 fn labelled_date(text: &str, label: &str) -> Option<i64> {
@@ -561,43 +594,56 @@ pub fn parse_assignment_html(html: &str) -> Result<MoodleAssignment, AppError> {
 
     let status_raw =
         submission.ok_or_else(|| AppError::Parse("missing submission state".into()))?;
-    let lower = status_raw.to_lowercase();
-    let submitted =
-        if lower.contains("no se han realizado envíos") || lower.contains("no se ha realizado") {
-            false
-        } else if lower.contains("enviado") || lower.contains("entregado") {
-            true
-        } else {
-            return Err(AppError::Parse(format!(
-                "unknown submission status: {status_raw}"
-            )));
-        };
+    let state = parse_submission_state(&status_raw);
+    if state == AssignmentState::Unknown {
+        return Err(AppError::Parse(format!(
+            "unknown submission status: {status_raw}"
+        )));
+    }
+    // A reopened assignment needs the student to act again, so it is not done.
+    let submitted = matches!(state, AssignmentState::Submitted);
 
     let grading = grading.unwrap_or_default();
     let graded = !grading.is_empty() && !grading.to_lowercase().contains("sin calificar");
 
-    let (due_at, cutoff_at) = parse_activity_dates(&doc);
+    let dates = dates_from_doc(&doc);
 
     Ok(MoodleAssignment {
+        state,
         submitted,
         graded,
         status_raw,
-        due_at,
-        cutoff_at,
+        open_at: dates.open_at,
+        due_at: dates.due_at,
+        cutoff_at: dates.cutoff_at,
+        grade: grade_from_doc(&doc),
     })
 }
 
-/// Attachments of an activity page. The ones from the theme are discarded
-/// (`/theme_*/favicon`), since they appear on every page.
-pub fn parse_attachments(html: &str) -> Vec<MoodleFile> {
+/// The grade lives in the feedback table. `Calificado sobre` is the grading
+/// date in this language pack and is ignored; the teacher's name never leaves
+/// the page.
+fn grade_from_doc(doc: &Html) -> Option<f64> {
+    for row in doc.select(&selector(".feedback .feedbacktable tr")) {
+        let cells: Vec<String> = row.select(&selector("th, td")).map(text_of).collect();
+        if cells.len() < 2 || cells[0] != "Calificación" {
+            continue;
+        }
+        return number(&cells[1]);
+    }
+    None
+}
+
+/// Moodle links files through `pluginfile.php`; theme images live on the same
+/// host, so they are discarded by path.
+pub(crate) fn files_from(scope: ElementRef<'_>) -> Vec<MoodleFile> {
     use std::collections::HashSet;
 
-    let doc = Html::parse_document(html);
     let link = selector("a[href*=\"pluginfile.php\"]");
     let mut seen = HashSet::new();
     let mut out = Vec::new();
 
-    for anchor in doc.select(&link) {
+    for anchor in scope.select(&link) {
         let href = anchor.value().attr("href").unwrap_or("");
         if href.contains("/theme_") || !seen.insert(href.to_string()) {
             continue;
@@ -626,21 +672,49 @@ pub fn parse_attachments(html: &str) -> Vec<MoodleFile> {
     out
 }
 
-pub fn parse_description(html: &str) -> String {
+/// Attachments of an activity page. The ones from the theme are discarded
+/// (`/theme_*/favicon`), since they appear on every page.
+pub fn parse_attachments(html: &str) -> Vec<MoodleFile> {
     let doc = Html::parse_document(html);
+    files_from(doc.root_element())
+}
+
+fn description_element(doc: &Html) -> Option<ElementRef<'_>> {
     for css in [
         "#intro",
         "[data-region=\"activity-description\"]",
         ".activity-description",
     ] {
         if let Some(element) = doc.select(&selector(css)).next() {
-            let text = text_of(element);
-            if !text.is_empty() {
-                return text;
+            if text_of(element).is_empty() {
+                continue;
             }
+            return Some(element);
         }
     }
-    String::new()
+    None
+}
+
+/// The statement HTML, without the page chrome. The text version lives in
+/// `parse_description`.
+pub fn parse_description_html(html: &str) -> String {
+    let doc = Html::parse_document(html);
+    description_element(&doc)
+        .map(|element| element.inner_html())
+        .unwrap_or_default()
+}
+
+/// Teacher attachments live inside the statement, not in the status table.
+pub fn parse_description_attachments(html: &str) -> Vec<MoodleFile> {
+    let doc = Html::parse_document(html);
+    description_element(&doc)
+        .map(files_from)
+        .unwrap_or_default()
+}
+
+pub fn parse_description(html: &str) -> String {
+    let doc = Html::parse_document(html);
+    description_element(&doc).map(text_of).unwrap_or_default()
 }
 
 #[cfg(test)]

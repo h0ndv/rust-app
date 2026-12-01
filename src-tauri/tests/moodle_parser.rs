@@ -1,7 +1,8 @@
 use rust_app_lib::error::AppError;
+use rust_app_lib::moodle::models::AssignmentState;
 use rust_app_lib::moodle::parser::{
-    parse_announcements_html, parse_assignment_html, parse_calendar_json, parse_course_html,
-    parse_courses_json, parse_grade_total_html, parse_news_forum_url,
+    parse_activity_dates, parse_announcements_html, parse_assignment_html, parse_calendar_json,
+    parse_course_html, parse_courses_json, parse_grade_total_html, parse_news_forum_url,
 };
 
 #[test]
@@ -63,6 +64,55 @@ fn parses_assignment_state_without_submission() {
     assert!(!assignment.submitted);
     assert!(!assignment.graded);
     assert!(assignment.status_raw.contains("envíos"));
+}
+
+#[test]
+fn a_draft_is_not_a_submission() {
+    let html = include_str!("fixtures/moodle/assign_status_draft.html");
+    let assignment = parse_assignment_html(html).unwrap();
+
+    assert_eq!(assignment.state, AssignmentState::Draft);
+    assert!(!assignment.submitted);
+    assert_eq!(assignment.status_raw, "Borrador (no enviado)");
+}
+
+#[test]
+fn a_graded_assignment_without_submission_keeps_the_grade() {
+    let html = include_str!("fixtures/moodle/assign_status_graded.html");
+    let assignment = parse_assignment_html(html).unwrap();
+
+    assert!(!assignment.submitted);
+    assert!(assignment.graded);
+    assert_eq!(assignment.grade, Some(6.5));
+}
+
+#[test]
+fn a_reopened_assignment_is_pending_work() {
+    let html = include_str!("fixtures/moodle/assign_status_reopened.html");
+    let assignment = parse_assignment_html(html).unwrap();
+
+    assert_eq!(assignment.state, AssignmentState::Reopened);
+    assert!(!assignment.submitted);
+}
+
+#[test]
+fn accepts_the_old_entregado_wording() {
+    let html = r#"<div class="submissionstatustable"><table><tbody>
+<tr><th>Estado de la entrega</th><td>Entregado</td></tr>
+</tbody></table></div>"#;
+    let assignment = parse_assignment_html(html).unwrap();
+
+    assert_eq!(assignment.state, AssignmentState::Submitted);
+    assert!(assignment.submitted);
+}
+
+#[test]
+fn parses_open_due_and_cutoff_dates() {
+    let html = include_str!("fixtures/moodle/assign_dates.html");
+    let dates = parse_activity_dates(html);
+    assert!(dates.open_at.is_some());
+    assert!(dates.due_at.is_some());
+    assert_eq!(dates.cutoff_at, None);
 }
 
 #[test]

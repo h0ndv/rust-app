@@ -293,6 +293,126 @@ _version: 2
   en: 'To confirm'
 'tasks.groups.informational':
   en: 'Informational'
+'taskDetail.title':
+  en: 'Assignment'
+'taskDetail.noDetail':
+  en: 'No detail for this activity.'
+'taskDetail.viewDetail':
+  en: 'View detail'
+'taskDetail.back':
+  en: 'Back'
+'taskDetail.openInMoodle':
+  en: 'Open in Moodle'
+'taskDetail.description':
+  en: 'Description'
+'taskDetail.attachments':
+  en: 'Attachments'
+'taskDetail.submission':
+  en: 'Submission'
+'taskDetail.submitted':
+  en: 'Submitted'
+'taskDetail.draft':
+  en: 'Draft'
+'taskDetail.notSubmitted':
+  en: 'Not submitted'
+'taskDetail.noDueDate':
+  en: 'No due date'
+'taskDetail.openAt':
+  en: 'Opens'
+'taskDetail.dueAt':
+  en: 'Due'
+'taskDetail.cutoffAt':
+  en: 'Cut-off'
+'taskDetail.editSubmission':
+  en: 'Edit submission'
+'taskDetail.updateSubmission':
+  en: 'Update submission'
+'taskDetail.files':
+  en: 'Files'
+'taskDetail.grade':
+  en: 'Grade'
+'taskDetail.feedback':
+  en: 'Feedback'
+'taskDetail.noFeedback':
+  en: 'No feedback yet.'
+'taskDetail.comments':
+  en: 'Comments'
+'taskDetail.noComments':
+  en: 'No comments yet.'
+'taskDetail.groupBlocked':
+  en: 'Group submissions are not supported in this version.'
+'taskDetail.closed':
+  en: 'This assignment is closed.'
+'taskDetail.notOpen':
+  en: 'This assignment is not open yet.'
+'taskDetail.warnings.commentsUnavailable':
+  en: 'Comments could not be loaded.'
+'taskDetail.warnings.editFormUnavailable':
+  en: 'The submission editor could not be loaded.'
+'taskDetail.warnings.liveUnavailable':
+  en: 'Live data is unavailable; showing the last synced page.'
+'taskDetail.addFiles':
+  en: 'Add files'
+'taskDetail.removeFile':
+  en: 'Remove'
+'taskDetail.onlineText':
+  en: 'Online text'
+'taskDetail.comment':
+  en: 'Comment'
+'taskDetail.statement':
+  en: 'Statement'
+'taskDetail.statementAccept':
+  en: 'I accept the statement'
+'taskDetail.statementAccepted':
+  en: 'Statement accepted'
+'taskDetail.review':
+  en: 'Review and submit'
+'taskDetail.reviewTitle':
+  en: 'Review your submission'
+'taskDetail.backToEdit':
+  en: 'Back to editing'
+'taskDetail.submit':
+  en: 'Submit'
+'taskDetail.submitting':
+  en: 'Submitting…'
+'taskDetail.success':
+  en: 'The submission was received.'
+'taskDetail.draftNotConfirmed':
+  en: 'Saved as a draft, not confirmed.'
+'taskDetail.failed':
+  en: 'The submission did not go through.'
+'taskDetail.retry':
+  en: 'Retry'
+'taskDetail.reload':
+  en: 'Reload'
+'taskDetail.done':
+  en: 'Done'
+'taskDetail.retryComment':
+  en: 'Retry comment'
+'taskDetail.commentFailed':
+  en: 'The submission was received but the comment was not posted.'
+'taskDetail.postingComment':
+  en: 'Posting comment…'
+'taskDetail.commentNotPosted':
+  en: 'Comment not posted'
+'taskDetail.noFiles':
+  en: 'No files attached.'
+'taskDetail.noText':
+  en: 'No online text.'
+'taskDetail.maxFiles.one':
+  en: 'At most %{count} file'
+'taskDetail.maxFiles.other':
+  en: 'At most %{count} files'
+'taskDetail.maxBytes':
+  en: 'Up to %{size}'
+'taskDetail.acceptedTypes':
+  en: 'Accepted: %{types}'
+'taskDetail.skipped.one':
+  en: '%{count} selected file was skipped'
+'taskDetail.skipped.other':
+  en: '%{count} selected files were skipped'
+'taskDetail.postComment':
+  en: 'Post comment'
 'resources.title':
   en: 'Resources'
 'resources.subtitle':
@@ -539,3 +659,49 @@ _version: 2
   en: 'The request limit for this run was reached.'
 'errors.internal':
   en: 'Something went wrong.'
+'errors.submission.closed':
+  en: 'This assignment is closed.'
+'errors.submission.not_open':
+  en: 'This assignment is not open yet.'
+'errors.submission.not_editable':
+  en: 'This submission can no longer be edited.'
+'errors.submission.group_not_supported':
+  en: 'Group submissions are not supported in this version.'
+'errors.submission.in_flight':
+  en: 'A submission is already in progress.'
+'errors.submission.session_expired':
+  en: 'The session expired. Reload the assignment and edit again.'
+'errors.submission.file_too_large':
+  en: 'The file is larger than the assignment allows.'
+'errors.submission.file_type':
+  en: 'This file type is not accepted.'
+'errors.submission.max_files':
+  en: 'The submission already has the maximum number of files.'
+'errors.submission.file_not_found':
+  en: 'The file is no longer attached.'
+'errors.submission.no_upload_repo':
+  en: 'The upload area is unavailable. Reload the editor and try again.'
+'errors.submission.no_files':
+  en: 'This assignment does not accept file uploads.'
+'errors.submission.invalid_file':
+  en: 'The file could not be read.'
+'errors.submission.area_too_large':
+  en: 'The submission exceeds the total size allowed.'
+'errors.submission.area_unverified':
+  en: 'Moodle could not verify the submission size.'
+'errors.submission.upload_rejected':
+  en: 'Moodle rejected the upload.'
+'errors.submission.statement_required':
+  en: 'Accept the statement before submitting.'
+'errors.submission.file_missing':
+  en: 'Attach the required file before submitting.'
+'errors.submission.submission_modified':
+  en: 'The submission changed in another window. Reload and try again.'
+'errors.submission.empty':
+  en: 'Add text or a file before submitting.'
+'errors.submission.confirm_failed':
+  en: 'Moodle saved a draft but did not confirm the submission.'
+'errors.submission.confirm_unverified':
+  en: 'The submission was sent but Moodle did not confirm it. Check the assignment.'
+'errors.submission.unknown':
+  en: 'The submission could not be completed.'

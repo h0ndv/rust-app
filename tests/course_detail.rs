@@ -108,7 +108,7 @@ fn empty_detail() -> CourseDetailDto {
 #[component]
 fn DetailHarness(detail: CourseDetailDto, #[props(default)] focus: Option<String>) -> Element {
     rsx! {
-        CourseDetailView { detail, focus, on_open: |_| {} }
+        CourseDetailView { detail, focus, on_open: |_| {}, on_detail: |_| {} }
     }
 }
 
@@ -139,6 +139,43 @@ fn tasks_show_the_name_new_badge_status_and_date() {
     assert!(html.contains("Pending"), "html was {html}");
     assert!(html.contains("Nov 24, 12:00 PM"), "html was {html}");
     assert!(html.contains("Lectura"), "html was {html}");
+}
+
+#[test]
+fn only_assignments_offer_the_detail_button() {
+    let mut detail = detail();
+    detail.tasks = vec![
+        ActivityRow {
+            id: "assign:1".into(),
+            name: "Tarea".into(),
+            modtype: "assign".into(),
+            ..Default::default()
+        },
+        ActivityRow {
+            id: "quiz:2".into(),
+            name: "Cuestionario".into(),
+            modtype: "quiz".into(),
+            ..Default::default()
+        },
+        ActivityRow {
+            id: "forum:3".into(),
+            name: "Foro".into(),
+            modtype: "forum".into(),
+            ..Default::default()
+        },
+    ];
+
+    let html = common::with_locale(Language::En, || render(detail, None));
+
+    assert_eq!(
+        html.matches(">View detail</button>").count(),
+        1,
+        "html was {html}"
+    );
+    assert!(
+        html.contains("aria-label=\"View detail: Tarea\""),
+        "html was {html}"
+    );
 }
 
 #[test]

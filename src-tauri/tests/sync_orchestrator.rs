@@ -13,8 +13,8 @@ use rust_app_lib::ellucian::models::{EllucianClass, InstructionalEvent};
 use rust_app_lib::error::AppError;
 use rust_app_lib::http::rate_limit::RateLimiter;
 use rust_app_lib::moodle::models::{
-    MoodleActivity, MoodleAnnouncement, MoodleAssignment, MoodleCourse, MoodleEvent, MoodleFile,
-    MoodleGradeTotal, MoodleSection,
+    AssignmentState, MoodleActivity, MoodleAnnouncement, MoodleAssignment, MoodleCourse,
+    MoodleEvent, MoodleFile, MoodleGradeTotal, MoodleSection,
 };
 use rust_app_lib::state::AppState;
 use rust_app_lib::sync::downloads::safe_name;
@@ -24,7 +24,9 @@ use rust_app_lib::sync::{BannerSource, SyncOrchestrator, SyncStatusKind, SyncTri
 #[derive(Default)]
 struct FakeMoodle {
     calls: AtomicUsize,
+    page_urls: std::sync::Mutex<Vec<String>>,
     fail_announcements: bool,
+    graded_page: bool,
 }
 
 #[async_trait]
@@ -71,15 +73,34 @@ impl MoodleSource for FakeMoodle {
         }])
     }
 
-    async fn activity(&self, _url: &str) -> Result<MoodleActivityPage, AppError> {
-        Ok(MoodleActivityPage {
-            assignment: Some(MoodleAssignment {
+    async fn activity(&self, url: &str) -> Result<MoodleActivityPage, AppError> {
+        self.page_urls.lock().unwrap().push(url.to_string());
+        let assignment = if self.graded_page {
+            MoodleAssignment {
+                state: AssignmentState::Submitted,
+                submitted: true,
+                graded: true,
+                status_raw: "Enviado para calificar".into(),
+                open_at: Some(1_700_000_000),
+                due_at: Some(1_900_000_000),
+                cutoff_at: None,
+                grade: Some(5.5),
+            }
+        } else {
+            MoodleAssignment {
+                state: AssignmentState::New,
                 submitted: false,
                 graded: false,
                 status_raw: "Todavía no se han realizado envíos".into(),
+                open_at: None,
                 due_at: Some(1_900_000_000),
                 cutoff_at: None,
-            }),
+                grade: None,
+            }
+        };
+
+        Ok(MoodleActivityPage {
+            assignment: Some(assignment),
             description: "Enunciado del taller".into(),
             files: vec![MoodleFile {
                 name: "enunciado.pdf".into(),
@@ -360,6 +381,7 @@ async fn announcement_failure_does_not_abort_the_course() {
     let moodle = Arc::new(FakeMoodle {
         calls: AtomicUsize::new(0),
         fail_announcements: true,
+        ..Default::default()
     });
     let state = test_state_with_moodle(moodle).await;
 
@@ -367,6 +389,47 @@ async fn announcement_failure_does_not_abort_the_course() {
 
     assert_eq!(run.status, SyncStatusKind::Partial);
     assert_eq!(state.repo.course_count().await.unwrap(), 1);
+}
+
+#[tokio::test]
+async fn a_skipped_page_keeps_the_open_date_and_grade() {
+    let moodle = Arc::new(FakeMoodle {
+        graded_page: true,
+        ..Default::default()
+    });
+    let state = test_state_with_moodle(moodle.clone()).await;
+
+    state.sync.run(SyncTrigger::Manual).await.unwrap();
+    let first = stored_activity(&state).await;
+    assert_eq!(first.0, Some(1_700_000_000));
+    assert_eq!(first.1, Some(5.5));
+
+    // The page is unchanged and already submitted, so the second run skips it.
+    state.sync.run(SyncTrigger::Manual).await.unwrap();
+    let second = stored_activity(&state).await;
+
+    assert_eq!(
+        second, first,
+        "a skipped page must not erase the parsed open date or grade"
+    );
+    let page_reads = moodle
+        .page_urls
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|url| url.contains("id=100"))
+        .count();
+    assert_eq!(
+        page_reads, 1,
+        "the unchanged activity must be fetched only once"
+    );
+}
+
+async fn stored_activity(state: &AppState) -> (Option<i64>, Option<f64>) {
+    sqlx::query_as("SELECT open_at, grade FROM activities WHERE id = 'assign:100'")
+        .fetch_one(&state.pool)
+        .await
+        .unwrap()
 }
 
 #[tokio::test]

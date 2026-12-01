@@ -215,6 +215,52 @@ impl HttpClient {
         self.send(with_cookies(request, cookies)).await
     }
 
+    /// Moodle's HTML forms post `application/x-www-form-urlencoded`; every
+    /// write in this app is one of those forms.
+    pub async fn post_form(
+        &self,
+        url: &str,
+        cookies: &str,
+        fields: &[(String, String)],
+    ) -> Result<Response, AppError> {
+        let request = self.client.post(url).form(fields);
+        self.send(with_cookies(request, cookies)).await
+    }
+
+    /// The AJAX endpoints answer an empty body unless the request looks like
+    /// the page's own `XHR` call.
+    pub async fn post_form_ajax(
+        &self,
+        url: &str,
+        cookies: &str,
+        fields: &[(String, String)],
+    ) -> Result<Response, AppError> {
+        let request = self
+            .client
+            .post(url)
+            .header("X-Requested-With", "XMLHttpRequest")
+            .form(fields);
+        self.send(with_cookies(request, cookies)).await
+    }
+
+    /// The file part streams from disk; `timeout` replaces the client's
+    /// 30-second page timeout for the duration of this request.
+    pub async fn post_multipart(
+        &self,
+        url: &str,
+        cookies: &str,
+        form: reqwest::multipart::Form,
+        timeout: Duration,
+    ) -> Result<Response, AppError> {
+        let request = self
+            .client
+            .post(url)
+            .header("X-Requested-With", "XMLHttpRequest")
+            .timeout(timeout)
+            .multipart(form);
+        self.send(with_cookies(request, cookies)).await
+    }
+
     async fn send(&self, request: RequestBuilder) -> Result<Response, AppError> {
         self.limiter.acquire().await?;
 

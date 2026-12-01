@@ -65,6 +65,131 @@ currently `None`.
 that body as text stalls the sync, so resources are stored as files without fetching
 the page.
 
+### Assignment submission (the only write path)
+
+Reading is what the app normally does. These requests are the exception, and they only run
+from the submission commands after the student acts.
+
+**Submission draft files**: the app addresses the draft area at its root. The upload posts
+`savepath=/`, the delete posts `filepath=/`, and the list posts no `filepath` at all, so it
+reads the root listing. Every non-folder entry counts as a draft file; the app never
+creates a subfolder and never addresses a nested path.
+
+```http
+GET  /mod/assign/view.php?id=<cmid>
+GET  /mod/assign/view.php?id=<cmid>&action=editsubmission
+GET  /mod/assign/view.php?id=<cmid>&action=submit
+POST /mod/assign/view.php                                   (the form's own action)
+POST /repository/repository_ajax.php?action=upload
+POST /repository/draftfiles_ajax.php                        action=list|delete
+POST /comment/comment_ajax.php                              action=add|get
+```
+
+**View**: the same page the sync reads. `div.submissionstatustable` gives the status rows;
+`.feedback .feedbacktable` gives the grade; the dates come from
+`[data-region='activity-dates']`; attachments from `a[href*="pluginfile.php"]`.
+
+**Edit form**: `form[id^="mform"]` on the edit page. An absent form is not a parse error:
+a page with `error/nopermission` or a closed/not-open notice is read-only, and the form's
+presence is the editability gate. The parse keeps:
+
+- the hidden inputs, including `sesskey`, `id`, `userid` and `files_filemanager`;
+- `textarea[name="onlinetext_editor[text]"]` with its `onlinetext_editor[format]` and
+  `onlinetext_editor[itemid]` inputs;
+- the `M.form_filemanager.init` configs: the submission one by
+  `target=id_files_filemanager`, or by the `files_filemanager` itemid, with `itemid`, the
+  upload `repo_id`, `context.id`, `maxfiles`, `maxbytes`, `areamaxbytes`, `accepted_types[]`
+  and the current `list[]`;
+- `input[name="submissionstatement"]` and its `label[for]`, which is the statement text.
+
+**Save**: `POST` to the edit form's own `action`, normally `/mod/assign/view.php`, with the
+hidden fields plus `files_filemanager` (the parsed itemid), `onlinetext_editor[text]` (the
+textarea escaped into paragraphs), `onlinetext_editor[format]`,
+`onlinetext_editor[itemid]`, `submissionstatement=1` when the form requires it, and
+`submitbutton=Guardar cambios`. The sesskey is appended when the page did not ship it, and
+an action pointing outside the Moodle origin is refused instead of sent.
+
+**Confirmation**: when the save answers with a draft, the app fetches
+`/mod/assign/view.php?id=<cmid>&action=submit`, takes the form that carries
+`input[name="action"][value="confirmsubmit"]`, and posts its hidden fields plus
+`submissionstatement=1` (when required) and `submitbutton=Continuar`. The answer is parsed
+as a view page: only a status that parses as `submitted` proves the submission.
+
+**Upload**: `POST /repository/repository_ajax.php?action=upload` as multipart, the file in
+`repo_upload_file`, plus `sesskey`, `repo_id`, `itemid`, `ctx_id`, `savepath=/`, `title`
+(the file name), `maxbytes`, `areamaxbytes` and one `accepted_types[]` per entry. A missing
+`maxbytes` is read by the endpoint as 0 and rejects every non-empty file, so when the form
+has no limit (no `maxbytes`, or Moodle's `-1` sentinel) the app sends `-1`; a literal `0`
+in the form is sent as `0`. The response is `{"file": "<name>"}`, `{"error": "<text>"}`, or
+`event=fileexists` with `newfile` and `existingfile`; an HTML body is a failure. The old
+script also sent `author` and `license`; the app sends neither.
+
+**Draft list / delete**: `POST /repository/draftfiles_ajax.php` with
+`X-Requested-With: XMLHttpRequest`. `action=list` sends `sesskey` and `itemid` only and
+answers `{"list": [...]}`; `action=delete` sends `sesskey`, `itemid`, `filepath=/` and
+`filename`, and answers `{"filepath": "/"}` or `false`. The app deletes only a name its
+session holds and never the submitted version.
+
+**Comments**: `POST /comment/comment_ajax.php` with `X-Requested-With`, `sesskey`,
+`client_id`, `itemid`, `area=submission_comments`, `courseid`, `contextid`,
+`component=assignsubmission_comments` and `action=add|get`. `add` also sends `content` and
+`format=1`. The values come from `M.core_comment.init` on the view page, with the
+`a.showcommentsnonjs` link as fallback (which cannot recover `courseid` or `client_id`).
+The list answers `{"list": [...]}`. `add` answers JSON even when it refuses, so the app
+re-reads the page and its list and only a new `(id, content)` pair proves the comment; the
+parser keeps `id`, `content` and `time` and never the author's name.
+
+**Status strings** in `div.submissionstatustable`:
+
+| Row "Estado de la entrega"                                             | State       |
+| ---------------------------------------------------------------------- | ----------- |
+| `Todavía no se han realizado envíos` / `no se ha realizado` / `no entregado` | `new`  |
+| `Borrador`                                                             | `draft`     |
+| `Enviado para calificar` / `Enviado` / `Entregado`                     | `submitted` |
+| `Reabierto`                                                            | `reopened`  |
+
+A notice inside the activity area decides the other two: "No se aceptan más envíos" or an
+"entrega … cerrada" text is `closed`, and "No está abierta" is `not_open`. A `Grupo` row
+marks a group submission, which the app never writes.
+
+**`submitted` / `draft` / `reopened`**: the save's answer is a view page. `submitted` ends
+the flow; `draft` or `reopened` means Moodle kept a draft, so the confirmation is the second
+half. A draft over an earlier submission keeps the local row submitted, and a page that
+cannot be parsed is re-read once instead of being reported as a failure. A submitted
+assignment is not automatically read-only: `21944364` says "Enviado para calificar" and
+still offers the form, while `22129294` answers `error/nopermission`.
+
+**Grade and feedback** in `.feedback .feedbacktable tr`:
+
+| Row                              | Meaning                                                                 |
+| -------------------------------- | ----------------------------------------------------------------------- |
+| `Calificación`                   | The grade, comma or dot decimals                                       |
+| `Calificado sobre`               | The grading date in this Spanish pack, **not** the maximum grade       |
+| `Comentarios de retroalimentación` | Feedback HTML; the visible summary container is read, not the hidden copy |
+
+A page is graded when a grade parses or `Estado de la calificación` is `Calificado`. The
+maximum grade is not in this table, so only the grade is shown.
+
+**Captured pages** (one `assign_view_<cmid>.html` fixture per row; the captured edit-page
+fixtures are `assign_edit_20191231.html`, `assign_edit_21944364.html`,
+`assign_edit_22131066.html`, `assign_edit_nopermission.html`,
+`assign_edit_onlinetext.html`, `assign_edit_two_filemanagers.html` and
+`assign_edit_unrelated_notice.html`):
+
+| cmid       | What it proves                                                       |
+| ---------- | -------------------------------------------------------------------- |
+| `22131066` | New, no due date; the edit form accepts files                        |
+| `21944364` | Submitted and still editable; an existing PDF in the draft area      |
+| `20191231` | Overdue and still editable; online text                              |
+| `22129294` | Read-only: the edit page answers `error/nopermission`                |
+| `21932246` | Graded with no submission; feedback table                            |
+| `22042887` | Submitted and graded; files, grade and feedback                      |
+
+The pages, the upload responses and the comment lists in this section were captured from
+the account. The app's request sequence is covered by fixture-backed tests and a fake
+client; its own upload, delete, save and confirmation have not been exercised against the
+live site yet.
+
 ## 2. Ellucian Experience
 
 Endpoint: `POST https://experience.elluciancloud.com/ustc/api/ethos-query`
@@ -268,4 +393,4 @@ cleaned before being committed:
   every `sesskey` becomes `sesskey=test-sesskey`.
 - Large JSON files are trimmed to the events the test needs.
 
-Current size: about 0.7 MB for twelve files.
+Current size: about 1 MB for 42 files.

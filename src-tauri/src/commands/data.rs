@@ -79,6 +79,8 @@ struct TaskRow {
     id: String,
     course_id: String,
     course_fullname: String,
+    course_section: Option<String>,
+    course_shortname: Option<String>,
     name: String,
     due_at: Option<i64>,
     status: Option<String>,
@@ -181,6 +183,8 @@ impl From<TaskRow> for TaskDto {
             grade: row.grade,
             url: row.url,
             is_new: row.acknowledged_at.is_none(),
+            course_section: row.course_section,
+            course_shortname: row.course_shortname,
         }
     }
 }
@@ -218,16 +222,18 @@ impl From<ScheduleRow> for ScheduleEventDto {
     }
 }
 
-async fn load_tasks(state: &AppState) -> Cmd<Vec<TaskDto>> {
+async fn load_tasks(pool: &sqlx::SqlitePool) -> Cmd<Vec<TaskDto>> {
     let rows: Vec<TaskRow> = sqlx::query_as(
-        "SELECT a.id, a.course_id, c.fullname AS course_fullname, a.name, a.due_at,
+        "SELECT a.id, a.course_id, c.fullname AS course_fullname,
+                c.section AS course_section, c.shortname AS course_shortname,
+                a.name, a.due_at,
                 a.status, a.submitted, a.grade, a.url, a.acknowledged_at
          FROM activities a
          JOIN courses c ON c.id = a.course_id
          WHERE a.archived_at IS NULL AND a.modtype IN ('assign', 'quiz')
          ORDER BY COALESCE(a.due_at, 0)",
     )
-    .fetch_all(&state.pool)
+    .fetch_all(pool)
     .await
     .map_err(fail)?;
 
@@ -332,7 +338,7 @@ pub async fn get_dashboard(state: State<'_, AppState>) -> Cmd<DashboardDto> {
     let now = Utc::now().timestamp();
     let soon = now + Duration::days(7).num_seconds();
 
-    let tasks = load_tasks(&state).await?;
+    let tasks = load_tasks(&state.pool).await?;
     let overdue: Vec<TaskDto> = tasks
         .iter()
         .filter(|task| task.status.as_deref() == Some("overdue"))
@@ -492,7 +498,7 @@ pub fn to_contract(detail: crate::db::repo::CourseDetailDto) -> CourseDetailDto 
 
 #[tauri::command]
 pub async fn list_tasks(state: State<'_, AppState>, filter: TaskFilter) -> Cmd<Vec<TaskDto>> {
-    let tasks = load_tasks(&state).await?;
+    let tasks = load_tasks(&state.pool).await?;
 
     Ok(tasks
         .into_iter()
@@ -817,7 +823,7 @@ pub async fn recent_searches(state: State<'_, AppState>) -> Cmd<Vec<String>> {
 
 #[tauri::command]
 pub async fn export_calendar(state: State<'_, AppState>) -> Cmd<String> {
-    let tasks = load_tasks(&state).await?;
+    let tasks = load_tasks(&state.pool).await?;
     let schedule = load_schedule(&state).await?;
     let folder = state.repo.downloads_dir(&state.downloads_fallback).await?;
 
@@ -971,6 +977,53 @@ pub async fn set_language(state: State<'_, AppState>, language: String) -> Cmd<(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn task_row_keeps_the_course_section() {
+        let row = TaskRow {
+            id: "assign:1".into(),
+            course_id: "c1".into(),
+            course_fullname: "Mineria de Datos".into(),
+            course_section: Some("00G".into()),
+            course_shortname: Some("30061.202620".into()),
+            name: "Actividad 1".into(),
+            due_at: None,
+            status: Some("pending".into()),
+            submitted: Some(false),
+            grade: None,
+            url: None,
+            acknowledged_at: None,
+        };
+
+        let dto = TaskDto::from(row);
+        assert_eq!(dto.course_section.as_deref(), Some("00G"));
+        assert_eq!(dto.course_shortname.as_deref(), Some("30061.202620"));
+    }
+
+    #[tokio::test]
+    async fn load_tasks_carries_the_course_section_and_shortname() {
+        let pool = crate::db::connect(std::path::Path::new(":memory:"))
+            .await
+            .unwrap();
+        crate::db::migrate(&pool).await.unwrap();
+
+        for statement in [
+            "INSERT INTO course_groups (id, code, name) VALUES ('g1', 'IGR-00167', 'Minería de Datos')",
+            "INSERT INTO courses (id, group_id, source, fullname, section, shortname)
+             VALUES ('c1', 'g1', 'moodle', 'Semestre Pregrado 2026 - 2 Minería de Datos', '00G', '30061.202620')",
+            "INSERT INTO activities (id, course_id, name, modtype, status)
+             VALUES ('assign:1', 'c1', 'Actividad 1', 'assign', 'pending')",
+        ] {
+            sqlx::query(statement).execute(&pool).await.unwrap();
+        }
+
+        let tasks = load_tasks(&pool).await.unwrap();
+
+        assert_eq!(tasks.len(), 1);
+        assert_eq!(tasks[0].id, "assign:1");
+        assert_eq!(tasks[0].course_section.as_deref(), Some("00G"));
+        assert_eq!(tasks[0].course_shortname.as_deref(), Some("30061.202620"));
+    }
 
     #[tokio::test]
     async fn grades_carry_the_group_label_and_every_component() {

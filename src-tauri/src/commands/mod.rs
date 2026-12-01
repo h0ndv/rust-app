@@ -4,6 +4,7 @@ pub mod data_safety;
 pub mod downloads;
 pub mod dto;
 pub mod notifications;
+pub mod submission;
 pub mod sync;
 pub mod window;
 
@@ -13,6 +14,7 @@ pub use data_safety::*;
 pub use downloads::*;
 pub use dto::*;
 pub use notifications::*;
+pub use submission::*;
 pub use sync::*;
 pub use window::*;
 

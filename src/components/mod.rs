@@ -8,7 +8,7 @@ pub mod toast;
 pub use language_select::LanguageSelect;
 pub use primitives::{
     Alert, AlertVariant, Badge, BadgeVariant, Button, ButtonSize, ButtonVariant, Checkbox,
-    InputKind, Orientation, Progress, Select, SelectOption, Separator, SkipLink, Spinner,
+    InputKind, Orientation, Progress, Select, SelectOption, Separator, SkipLink, Spinner, TextArea,
     TextInput,
 };
 pub use screen::{EmptyNote, ErrorNote, Loading, Screen};

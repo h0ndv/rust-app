@@ -7,6 +7,7 @@ use crate::domain::{TaskStatus, task_status};
 use crate::format::{format_date_local, format_grade};
 use crate::i18n::{Language, resolve_language, t};
 use crate::open::open_in_app;
+use crate::router::Route;
 use crate::state::{spawn_future, use_app};
 
 const GROUPS: [(TaskStatus, &str); 7] = [
@@ -35,9 +36,19 @@ fn active_language() -> Language {
 }
 
 #[component]
-fn TaskRow(task: TaskDto, language: Language, on_open: EventHandler<String>) -> Element {
+fn TaskRow(
+    task: TaskDto,
+    language: Language,
+    on_open: EventHandler<String>,
+    on_detail: EventHandler<String>,
+) -> Element {
     let due = format_date_local(task.due_at, language);
     let url = task.url.clone();
+    let detail_id = task.id.clone();
+    let detail_label = format!("{}: {}", t("taskDetail.viewDetail"), task.title);
+    // The orchestrator keys assignments as `assign:<cmid>`; the list also
+    // carries quizzes, and `get_task_detail` only accepts assignments.
+    let detailable = task.id.starts_with("assign:");
 
     rsx! {
         li { class: "flex flex-wrap items-center gap-3 p-3",
@@ -50,11 +61,32 @@ fn TaskRow(task: TaskDto, language: Language, on_open: EventHandler<String>) -> 
                         }
                     }
                 }
-                span { class: "truncate text-xs text-muted-foreground", "{task.course_name}" }
+                span { class: "flex min-w-0 items-center gap-2 text-xs text-muted-foreground",
+                    span { class: "truncate", "{task.course_name}" }
+                    if let Some(section) = task.course_section.as_deref() {
+                        span { class: "shrink-0 rounded border border-border px-1.5 py-0.5",
+                            "{section}"
+                        }
+                    }
+                    if let Some(shortname) = task.course_shortname.as_deref() {
+                        span { class: "shrink-0 rounded border border-border px-1.5 py-0.5",
+                            "{shortname}"
+                        }
+                    }
+                }
             }
             span { class: "text-xs text-muted-foreground", "{due}" }
             if let Some(grade) = task.grade {
                 span { class: "text-sm font-medium", "{format_grade(Some(grade), language)}" }
+            }
+            if detailable {
+                Button {
+                    size: ButtonSize::Sm,
+                    variant: ButtonVariant::Outline,
+                    aria_label: detail_label,
+                    onclick: move |_| on_detail.call(detail_id.clone()),
+                    "{t(\"taskDetail.viewDetail\")}"
+                }
             }
             if let Some(url) = url {
                 Button {
@@ -70,7 +102,11 @@ fn TaskRow(task: TaskDto, language: Language, on_open: EventHandler<String>) -> 
 }
 
 #[component]
-pub fn TasksView(tasks: Vec<TaskDto>, on_open: EventHandler<String>) -> Element {
+pub fn TasksView(
+    tasks: Vec<TaskDto>,
+    on_open: EventHandler<String>,
+    on_detail: EventHandler<String>,
+) -> Element {
     let language = active_language();
 
     if tasks.is_empty() {
@@ -102,7 +138,7 @@ pub fn TasksView(tasks: Vec<TaskDto>, on_open: EventHandler<String>) -> Element 
                     }
                     ul { class: "flex flex-col divide-y divide-border rounded-lg border border-border",
                         for task in items {
-                            TaskRow { key: "{task.id}", task, language, on_open }
+                            TaskRow { key: "{task.id}", task, language, on_open, on_detail }
                         }
                     }
                 }
@@ -158,8 +194,13 @@ pub fn TasksScreen() -> Element {
         }
     };
 
+    let navigator = use_navigator();
+    let on_detail = move |id: String| {
+        navigator.push(Route::TaskDetail { id });
+    };
+
     let body = match tasks.cloned() {
-        Some(Ok(tasks)) => rsx! { TasksView { tasks, on_open } },
+        Some(Ok(tasks)) => rsx! { TasksView { tasks, on_open, on_detail } },
         Some(Err(error)) => {
             rsx! { ErrorNote { kind: error.kind, on_retry: move |_| tasks.restart() } }
         }

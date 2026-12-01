@@ -36,13 +36,30 @@ pub struct MoodleActivity {
     pub url: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum AssignmentState {
+    #[default]
+    New,
+    Draft,
+    Submitted,
+    Reopened,
+    /// Set by the assignment view parser, never by `parse_submission_state`.
+    Closed,
+    /// Set by the assignment view parser, never by `parse_submission_state`.
+    NotOpen,
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MoodleAssignment {
+    pub state: AssignmentState,
     pub submitted: bool,
     pub graded: bool,
     pub status_raw: String,
+    pub open_at: Option<i64>,
     pub due_at: Option<i64>,
     pub cutoff_at: Option<i64>,
+    pub grade: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

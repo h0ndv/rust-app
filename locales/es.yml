@@ -293,6 +293,126 @@ _version: 2
   es: 'Por confirmar'
 'tasks.groups.informational':
   es: 'Informativas'
+'taskDetail.title':
+  es: 'Tarea'
+'taskDetail.noDetail':
+  es: 'No hay detalle para esta actividad.'
+'taskDetail.viewDetail':
+  es: 'Ver detalle'
+'taskDetail.back':
+  es: 'Volver'
+'taskDetail.openInMoodle':
+  es: 'Abrir en Moodle'
+'taskDetail.description':
+  es: 'Descripción'
+'taskDetail.attachments':
+  es: 'Adjuntos'
+'taskDetail.submission':
+  es: 'Entrega'
+'taskDetail.submitted':
+  es: 'Enviada'
+'taskDetail.draft':
+  es: 'Borrador'
+'taskDetail.notSubmitted':
+  es: 'Sin entregar'
+'taskDetail.noDueDate':
+  es: 'Sin fecha de entrega'
+'taskDetail.openAt':
+  es: 'Apertura'
+'taskDetail.dueAt':
+  es: 'Cierre'
+'taskDetail.cutoffAt':
+  es: 'Corte'
+'taskDetail.editSubmission':
+  es: 'Editar entrega'
+'taskDetail.updateSubmission':
+  es: 'Actualizar entrega'
+'taskDetail.files':
+  es: 'Archivos'
+'taskDetail.grade':
+  es: 'Calificación'
+'taskDetail.feedback':
+  es: 'Retroalimentación'
+'taskDetail.noFeedback':
+  es: 'Sin retroalimentación.'
+'taskDetail.comments':
+  es: 'Comentarios'
+'taskDetail.noComments':
+  es: 'Sin comentarios.'
+'taskDetail.groupBlocked':
+  es: 'Entrega en grupo no soportado en esta versión.'
+'taskDetail.closed':
+  es: 'Esta tarea está cerrada.'
+'taskDetail.notOpen':
+  es: 'Esta tarea aún no está abierta.'
+'taskDetail.warnings.commentsUnavailable':
+  es: 'No se pudieron cargar los comentarios.'
+'taskDetail.warnings.editFormUnavailable':
+  es: 'No se pudo cargar el editor de la entrega.'
+'taskDetail.warnings.liveUnavailable':
+  es: 'No se pudo leer Moodle; se muestra la última página sincronizada.'
+'taskDetail.addFiles':
+  es: 'Añadir archivos'
+'taskDetail.removeFile':
+  es: 'Quitar'
+'taskDetail.onlineText':
+  es: 'Texto en línea'
+'taskDetail.comment':
+  es: 'Comentario'
+'taskDetail.statement':
+  es: 'Declaración'
+'taskDetail.statementAccept':
+  es: 'Acepto la declaración'
+'taskDetail.statementAccepted':
+  es: 'Declaración aceptada'
+'taskDetail.review':
+  es: 'Revisar y entregar'
+'taskDetail.reviewTitle':
+  es: 'Revisa tu entrega'
+'taskDetail.backToEdit':
+  es: 'Volver a editar'
+'taskDetail.submit':
+  es: 'Entregar'
+'taskDetail.submitting':
+  es: 'Enviando…'
+'taskDetail.success':
+  es: 'La entrega se recibió.'
+'taskDetail.draftNotConfirmed':
+  es: 'Guardado como borrador, sin confirmar.'
+'taskDetail.failed':
+  es: 'La entrega no se completó.'
+'taskDetail.retry':
+  es: 'Reintentar'
+'taskDetail.reload':
+  es: 'Recargar'
+'taskDetail.done':
+  es: 'Listo'
+'taskDetail.retryComment':
+  es: 'Reintentar comentario'
+'taskDetail.commentFailed':
+  es: 'La entrega se recibió, pero el comentario no se publicó.'
+'taskDetail.postingComment':
+  es: 'Publicando comentario…'
+'taskDetail.commentNotPosted':
+  es: 'Comentario no publicado'
+'taskDetail.noFiles':
+  es: 'Sin archivos adjuntos.'
+'taskDetail.noText':
+  es: 'Sin texto en línea.'
+'taskDetail.maxFiles.one':
+  es: 'Máximo %{count} archivo'
+'taskDetail.maxFiles.other':
+  es: 'Máximo %{count} archivos'
+'taskDetail.maxBytes':
+  es: 'Hasta %{size}'
+'taskDetail.acceptedTypes':
+  es: 'Aceptados: %{types}'
+'taskDetail.skipped.one':
+  es: 'Se omitió %{count} archivo seleccionado'
+'taskDetail.skipped.other':
+  es: 'Se omitieron %{count} archivos seleccionados'
+'taskDetail.postComment':
+  es: 'Publicar comentario'
 'resources.title':
   es: 'Recursos'
 'resources.subtitle':
@@ -539,3 +659,49 @@ _version: 2
   es: 'Se agotó el límite de peticiones de esta corrida.'
 'errors.internal':
   es: 'Algo salió mal.'
+'errors.submission.closed':
+  es: 'Esta tarea está cerrada.'
+'errors.submission.not_open':
+  es: 'Esta tarea aún no está abierta.'
+'errors.submission.not_editable':
+  es: 'Esta entrega ya no se puede editar.'
+'errors.submission.group_not_supported':
+  es: 'Entrega en grupo no soportado en esta versión.'
+'errors.submission.in_flight':
+  es: 'Ya hay una entrega en curso.'
+'errors.submission.session_expired':
+  es: 'La sesión expiró. Recarga la tarea y vuelve a editar.'
+'errors.submission.file_too_large':
+  es: 'El archivo supera el tamaño que permite la tarea.'
+'errors.submission.file_type':
+  es: 'Este tipo de archivo no se acepta.'
+'errors.submission.max_files':
+  es: 'La entrega ya tiene el máximo de archivos.'
+'errors.submission.file_not_found':
+  es: 'El archivo ya no está adjunto.'
+'errors.submission.no_upload_repo':
+  es: 'El área de subida no está disponible. Recarga el editor e inténtalo de nuevo.'
+'errors.submission.no_files':
+  es: 'Esta tarea no acepta subir archivos.'
+'errors.submission.invalid_file':
+  es: 'No se pudo leer el archivo.'
+'errors.submission.area_too_large':
+  es: 'La entrega supera el tamaño total permitido.'
+'errors.submission.area_unverified':
+  es: 'Moodle no pudo verificar el tamaño de la entrega.'
+'errors.submission.upload_rejected':
+  es: 'Moodle rechazó el archivo.'
+'errors.submission.statement_required':
+  es: 'Acepta la declaración antes de entregar.'
+'errors.submission.file_missing':
+  es: 'Adjunta el archivo requerido antes de entregar.'
+'errors.submission.submission_modified':
+  es: 'La entrega cambió en otra ventana. Recarga e inténtalo de nuevo.'
+'errors.submission.empty':
+  es: 'Agrega texto o un archivo antes de entregar.'
+'errors.submission.confirm_failed':
+  es: 'Moodle guardó un borrador pero no confirmó la entrega.'
+'errors.submission.confirm_unverified':
+  es: 'La entrega se envió pero Moodle no la confirmó. Revisa la tarea.'
+'errors.submission.unknown':
+  es: 'La entrega no se pudo completar.'

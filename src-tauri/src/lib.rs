@@ -12,6 +12,7 @@ pub mod http;
 pub mod moodle;
 pub mod security;
 pub mod state;
+pub mod submission;
 pub mod sync;
 pub mod tray;
 
@@ -25,7 +26,9 @@ use tracing_subscriber::prelude::*;
 use auth::SessionManager;
 use db::repo::Repo;
 use http::HttpClient;
+use moodle::client::MoodleClient;
 use state::AppState;
+use submission::SubmissionService;
 use sync::{Downloads, LiveSources, SyncDeps, SyncOrchestrator};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -36,6 +39,7 @@ pub fn run() {
         .init();
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
@@ -69,6 +73,14 @@ pub fn run() {
             let http = HttpClient::new(auth::USER_AGENT);
             let live = Arc::new(LiveSources::new(http.clone(), Arc::clone(&session)));
 
+            // The write side shares the same HTTP client and session as the
+            // sync, but lives behind its own client so a read path never
+            // reaches the submission methods.
+            let submissions = Arc::new(SubmissionService::new(Arc::new(MoodleClient::new(
+                http.clone(),
+                Arc::clone(&session),
+            ))));
+
             let sync = Arc::new(SyncOrchestrator::new(SyncDeps {
                 moodle: live.clone(),
                 ellucian: live.clone(),
@@ -89,6 +101,7 @@ pub fn run() {
             app.manage(recovery);
             app.manage(sync);
             app.manage(downloads);
+            app.manage(submissions);
 
             tray::build(app.handle(), &language)?;
 
@@ -150,7 +163,15 @@ pub fn run() {
             commands::clear_downloads,
             commands::recovery_notice,
             commands::reset_onboarding,
-            commands::clear_data
+            commands::clear_data,
+            commands::get_task_detail,
+            commands::begin_submission,
+            commands::upload_submission_file,
+            commands::delete_submission_file,
+            commands::pick_submission_files,
+            commands::submit_assignment,
+            commands::cancel_submission,
+            commands::add_submission_comment
         ])
         .run(tauri::generate_context!())
         .expect("failed to start rust-app");

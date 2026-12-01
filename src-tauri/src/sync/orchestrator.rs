@@ -560,11 +560,15 @@ impl SyncOrchestrator {
         let id = format!("{}:{}", activity.modtype, activity.cmid);
         let hash = content_hash(activity);
         let existing = repo.activity_state(&id).await?;
-        let submitted_before = existing.as_ref().and_then(|(_, submitted)| *submitted);
+        let submitted_before = existing.as_ref().and_then(|state| state.submitted);
         let needs_page = existing
             .as_ref()
-            .map(|(saved, submitted)| {
-                saved.as_deref() != Some(hash.as_str()) || submitted.is_none()
+            .map(|state| {
+                state.content_hash.as_deref() != Some(hash.as_str())
+                    || state.submitted.is_none()
+                    // A graded activity stored before the grade was parsed is
+                    // read once more; an ungraded one keeps its `None`.
+                    || (state.graded == Some(true) && state.grade.is_none())
             })
             .unwrap_or(true);
 
@@ -573,25 +577,55 @@ impl SyncOrchestrator {
         let is_resource = activity.modtype == "resource";
 
         let mut page = MoodleActivityPage::default();
+        let mut page_loaded = false;
         if needs_page && !is_resource && !activity.url.is_empty() {
             match self.deps.moodle.activity(&activity.url).await {
-                Ok(fetched) => page = fetched,
+                Ok(fetched) => {
+                    page = fetched;
+                    page_loaded = true;
+                }
                 Err(error) => errors.push(format!("moodle page {}: {error}", activity.cmid)),
             }
         }
 
-        let submitted = page
-            .assignment
-            .as_ref()
-            .map(|assignment| assignment.submitted)
-            .or(submitted_before);
-        let graded = page.assignment.as_ref().map(|assignment| assignment.graded);
-        let due_at = page
-            .assignment
-            .as_ref()
-            .and_then(|assignment| assignment.due_at)
-            .or_else(|| calendar.get(&activity.cmid).copied());
-        let open_at = None;
+        let assignment = page.assignment.as_ref();
+        let submitted = assignment.map(|value| value.submitted).or(submitted_before);
+
+        // A skipped page must not erase what the last parse stored: only a page
+        // that was actually read can clear a field.
+        let previous = existing.as_ref();
+        let graded = match assignment {
+            Some(value) => Some(value.graded),
+            None => previous.and_then(|value| value.graded),
+        };
+        let due_at = match assignment {
+            Some(value) => value
+                .due_at
+                .or_else(|| calendar.get(&activity.cmid).copied()),
+            None => calendar
+                .get(&activity.cmid)
+                .copied()
+                .or_else(|| previous.and_then(|value| value.due_at)),
+        };
+        let open_at = match assignment {
+            Some(value) => value.open_at,
+            None => previous.and_then(|value| value.open_at),
+        };
+        let cutoff_at = match assignment {
+            Some(value) => value.cutoff_at,
+            None => previous.and_then(|value| value.cutoff_at),
+        };
+        let grade = match assignment {
+            Some(value) => value.grade,
+            None => previous.and_then(|value| value.grade),
+        };
+        let description = if page_loaded {
+            page.description.clone()
+        } else {
+            previous
+                .map(|value| value.description.clone())
+                .unwrap_or_default()
+        };
 
         let is_new = existing.is_none();
         let status = activity_status(activity.modtype.as_str(), submitted, graded, due_at);
@@ -606,13 +640,13 @@ impl SyncOrchestrator {
             url: (!activity.url.is_empty()).then(|| activity.url.clone()),
             due_at,
             open_at,
-            cutoff_at: page.assignment.as_ref().and_then(|value| value.cutoff_at),
+            cutoff_at,
             status: Some(status.to_string()),
             submitted,
             graded,
-            grade: None,
+            grade,
             max_grade: None,
-            description: page.description.clone(),
+            description: description.clone(),
             content_hash: Some(hash),
             first_seen_at: is_new.then(|| now.to_string()),
             acknowledged_at: (is_new && baseline).then(|| now.to_string()),
@@ -621,7 +655,7 @@ impl SyncOrchestrator {
         })
         .await?;
 
-        repo.index_entity("activity", &id, &activity.name, &page.description)
+        repo.index_entity("activity", &id, &activity.name, &description)
             .await?;
 
         if is_new && !baseline {
@@ -983,7 +1017,7 @@ fn grade_number(value: Option<&str>) -> Option<f64> {
         .and_then(|text| text.parse().ok())
 }
 
-fn activity_status(
+pub(crate) fn activity_status(
     modtype: &str,
     submitted: Option<bool>,
     graded: Option<bool>,
@@ -1001,6 +1035,9 @@ fn activity_status(
         return match due_at {
             Some(due) if due < now => "overdue",
             Some(_) => "pending",
+            // An assignment without a due date is still pending work; only the
+            // quiz keeps `no_data` for a missing date.
+            None if modtype == "assign" => "pending",
             None => "no_data",
         };
     }
@@ -1027,7 +1064,7 @@ mod tests {
         assert_eq!(activity_status("assign", None, Some(true), past), "graded");
         assert_eq!(activity_status("assign", None, None, past), "overdue");
         assert_eq!(activity_status("assign", None, None, future), "pending");
-        assert_eq!(activity_status("assign", None, None, None), "no_data");
+        assert_eq!(activity_status("assign", None, None, None), "pending");
         assert_eq!(
             activity_status("resource", None, None, future),
             "unconfirmed"
@@ -1036,5 +1073,10 @@ mod tests {
             activity_status("resource", None, None, None),
             "informational"
         );
+    }
+
+    #[test]
+    fn an_assign_without_a_due_date_is_pending() {
+        assert_eq!(activity_status("assign", None, None, None), "pending");
     }
 }

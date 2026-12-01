@@ -11,6 +11,7 @@ use crate::features::resources::ResourcesScreen;
 use crate::features::schedule::ScheduleScreen;
 use crate::features::search::SearchScreen;
 use crate::features::settings::SettingsScreen;
+use crate::features::task_detail::TaskDetailScreen;
 use crate::features::tasks::TasksScreen;
 
 #[derive(Clone, Debug, PartialEq, Routable)]
@@ -25,6 +26,8 @@ pub enum Route {
     CourseDetail { group_id: String, focus: Option<String> },
     #[route("/tareas", TasksScreen)]
     Tasks {},
+    #[route("/tareas/:id", TaskDetailScreen)]
+    TaskDetail { id: String },
     #[route("/recursos", ResourcesScreen)]
     Resources {},
     #[route("/notas", GradesScreen)]

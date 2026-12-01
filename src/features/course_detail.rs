@@ -12,6 +12,7 @@ use crate::domain::{TASK_STATUS_KEY, TaskStatus, task_status};
 use crate::format::{format_date_local, format_grade, format_number};
 use crate::i18n::{Language, resolve_language, t};
 use crate::open::open_in_app;
+use crate::router::Route;
 use crate::state::{spawn_future, use_app};
 
 fn active_language() -> Language {
@@ -246,7 +247,12 @@ fn activity_type_key(modtype: &str) -> &'static str {
 }
 
 #[component]
-fn TaskRow(task: ActivityRow, focus: Option<String>, language: Language) -> Element {
+fn TaskRow(
+    task: ActivityRow,
+    focus: Option<String>,
+    language: Language,
+    on_detail: EventHandler<String>,
+) -> Element {
     let focused = focus.as_deref() == Some(task.id.as_str());
     let class = if focused {
         "flex flex-wrap items-center gap-3 p-3 text-sm bg-primary/5"
@@ -257,6 +263,8 @@ fn TaskRow(task: ActivityRow, focus: Option<String>, language: Language) -> Elem
     let status = t(TASK_STATUS_KEY[status as usize]);
     let due = format_date_local(task.due_at, language);
     let kind = t(activity_type_key(&task.modtype));
+    let detail_id = task.id.clone();
+    let detail_label = format!("{}: {}", t("taskDetail.viewDetail"), task.name);
 
     rsx! {
         li {
@@ -274,12 +282,28 @@ fn TaskRow(task: ActivityRow, focus: Option<String>, language: Language) -> Elem
             }
             span { class: "text-xs text-muted-foreground", "{status}" }
             span { class: "text-xs text-muted-foreground", "{due}" }
+            // Only assignments have a detail screen; a quiz or forum row would
+            // land on the assign-only `get_task_detail` guard.
+            if task.modtype == "assign" {
+                Button {
+                    size: ButtonSize::Sm,
+                    variant: ButtonVariant::Outline,
+                    aria_label: detail_label,
+                    onclick: move |_| on_detail.call(detail_id.clone()),
+                    "{t(\"taskDetail.viewDetail\")}"
+                }
+            }
         }
     }
 }
 
 #[component]
-fn TopicTasks(topic: TopicGroup, focus: Option<String>, language: Language) -> Element {
+fn TopicTasks(
+    topic: TopicGroup,
+    focus: Option<String>,
+    language: Language,
+    on_detail: EventHandler<String>,
+) -> Element {
     let heading = format!("topic-{}", topic.id.as_deref().unwrap_or("other"));
 
     rsx! {
@@ -294,6 +318,7 @@ fn TopicTasks(topic: TopicGroup, focus: Option<String>, language: Language) -> E
                         task,
                         focus: focus.clone(),
                         language,
+                        on_detail,
                     }
                 }
             }
@@ -419,6 +444,7 @@ pub fn CourseDetailView(
     detail: CourseDetailDto,
     #[props(default)] focus: Option<String>,
     on_open: EventHandler<String>,
+    on_detail: EventHandler<String>,
     #[props(default)] on_preview: EventHandler<FileRow>,
 ) -> Element {
     let language = active_language();
@@ -474,6 +500,7 @@ pub fn CourseDetailView(
                             topic,
                             focus: focus.clone(),
                             language,
+                            on_detail,
                         }
                     }
                 }
@@ -605,9 +632,13 @@ pub fn CourseDetailScreen(group_id: String, focus: Option<String>) -> Element {
         }
     };
 
+    let on_detail = move |id: String| {
+        navigator.push(Route::TaskDetail { id });
+    };
+
     let body = match state {
         Some(Ok(detail)) => rsx! {
-            CourseDetailView { detail, focus, on_open, on_preview }
+            CourseDetailView { detail, focus, on_open, on_detail, on_preview }
         },
         Some(Err(error)) => {
             rsx! { ErrorNote { kind: error.kind, on_retry: move |_| course.restart() } }

@@ -1,9 +1,11 @@
+pub mod assign;
 pub mod client;
 pub mod models;
 pub mod parser;
 
+pub use assign::{AssignmentView, CommentTarget, MoodleComment};
 pub use client::MoodleClient;
 pub use models::{
-    MoodleActivity, MoodleAnnouncement, MoodleAssignment, MoodleCourse, MoodleEvent,
-    MoodleGradeTotal, MoodleSection,
+    AssignmentState, MoodleActivity, MoodleAnnouncement, MoodleAssignment, MoodleCourse,
+    MoodleEvent, MoodleGradeTotal, MoodleSection,
 };

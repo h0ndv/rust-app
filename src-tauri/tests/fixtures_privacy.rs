@@ -78,6 +78,15 @@ fn no_identity_survives_a_capture() {
         for value in captured(&text, r#""studentPidm"\s*:\s*"?(\d+)"#) {
             assert_eq!(value, "1", "{path} keeps the Banner student id");
         }
+        for value in captured(&text, r#""author"\s*:\s*"([^"]*)""#) {
+            assert!(
+                matches!(value.as_str(), "Estudiante de Prueba" | "DOCENTE"),
+                "{path} keeps a full name"
+            );
+        }
+        for value in captured(&text, r"profile\.php\?id=(\d+)") {
+            assert_eq!(value, "1", "{path} keeps an internal user id");
+        }
     }
 }
 

@@ -9,8 +9,10 @@ student and presents them in one interface:
 - **Ellucian Experience** for the class list and the weekly schedule.
 - **Banner 9** for official grades and GPA.
 
-The app is read-only. It never submits, uploads, edits or deletes anything in those
-platforms. All data lives in a local SQLite file; there is no central server, no
+The app reads all three and writes to exactly one place: the student's own Moodle
+assignment submission, and only after an explicit action on the detail screen. Sync, the
+scheduler, the tray, startup and every other command are read-only; no other source
+accepts a write. All data lives in a local SQLite file; there is no central server, no
 telemetry and no cloud account.
 
 The app does not have a name yet. `rust-app` is the placeholder used by the repository, the bundle identifier and the binary.
@@ -25,11 +27,15 @@ The app does not have a name yet. `rust-app` is the placeholder used by the repo
 - Background sync that never blocks the interface.
 - Works offline with the last snapshot.
 - Downloads Moodle attachments and opens them in the in-app WebView viewer.
+- Submits an assignment (files, online text and the statement) from the assignment detail
+  screen whenever Moodle itself offers the edit form, and posts submission comments from
+  the same screen.
 
 **Non-goals**
 
 - Attendance. Not exposed by any verified source.
-- Submitting, uploading or editing anything.
+- Writing to Ellucian or Banner, editing course content, or any write the student did not
+  start from the assignment detail screen.
 - Recomputing averages or mixing Moodle and Banner grades.
 - Storing passwords.
 - Central server, accounts, ads or telemetry.
@@ -46,6 +52,7 @@ contracts            Serialize/Deserialize DTOs shared by both sides
 commands/            Tauri boundary: DTOs in, DTOs out, `{kind, message}` errors
    │
    ├── sync/         orchestrator, novelty rules, archiving, download queue
+   ├── submission/   short-lived submission sessions; the only write to Moodle
    ├── db/           SQLite pool, repositories, schema, course linking
    ├── auth/         login windows, cookie bridge, source health
    ├── http/         rate-limited reqwest client
@@ -73,7 +80,8 @@ command rename breaks the build instead of the running app.
 | `src-tauri/src/events.rs` | Injected event emitter type shared by auth, sync and downloads             |
 | `src-tauri/src/http/`     | `HttpClient` (timeout, 4 in flight), `RateLimiter` (6/s, 600/run)          |
 | `src-tauri/src/auth/`     | `Source`, `SessionState`, `SessionManager`, login windows, cookies, health |
-| `src-tauri/src/moodle/`   | AJAX client, HTML/JSON parsers, models                                     |
+| `src-tauri/src/moodle/`   | AJAX client, HTML/JSON parsers, models, assignment submission parsers      |
+| `src-tauri/src/submission/` | Submission sessions, validation and the only write path                  |
 | `src-tauri/src/ellucian/` | Query descriptors, parsers, GraphQL-style client                           |
 | `src-tauri/src/banner/`   | Grades client, `eval_json` fallback, parsers                               |
 | `src-tauri/src/db/`       | `connect`, `migrate`, models, `Repo`, `linking`                            |
@@ -177,7 +185,146 @@ returns `false`, not an error.
 seconds. The known improvement is fetching section pages four at a time and reusing
 the course page that is currently requested twice.
 
-## 8. Data model
+## 8. Submission pipeline (the only write path)
+
+Reading is what the app does; writing is one narrow exception. Four commands write over
+POST — `upload_submission_file`, `delete_submission_file`, `submit_assignment` and
+`add_submission_comment` — and only after the student acts on the detail screen.
+`get_task_detail` GETs the assignment page and POSTs the read-only comment list;
+`begin_submission` only GETs, and `pick_submission_files` and `cancel_submission` make no
+Moodle request at all. The sync has no reference to `SubmissionService`, `MoodleClient`
+keeps its write methods private behind the `SubmissionClient` trait, and no background task
+can start a flow.
+
+### Modules
+
+| Path                         | Responsibility                                                                    |
+| ---------------------------- | --------------------------------------------------------------------------------- |
+| `moodle/assign.rs`           | View, edit form, confirmation, upload, draft list and comment parsers; targets; `SubmissionClient` |
+| `submission/mod.rs`          | `SubmissionService`: begin, upload, delete, submit, cancel and comments            |
+| `submission/store.rs`        | `SubmissionStore`: sessions keyed by id, TTL and the per-activity in-flight claim   |
+| `commands/submission.rs`     | The eight commands and the `TaskDetailDto` assembly                                |
+| `crates/contracts`           | `TaskDetailDto`, `SubmissionFormDto`, `SubmissionFileDto`, `SubmitOutcome` and codes |
+| `http/mod.rs`                | `post_form`, `post_form_ajax`, `post_multipart`                                    |
+| `lib.rs`                     | One `SubmissionService` over the shared `HttpClient` and `SessionManager`; dialog plugin |
+
+### The flow
+
+1. `get_task_detail` reads the local activity and course group, requires `modtype=assign`
+   and a cmid, then fetches and parses the live view page. A page that cannot be fetched
+   or parsed is not an error: the detail is the local snapshot (stored description,
+   status, dates and grade) with the `live_unavailable` warning and no editor, so an
+   offline read still shows the assignment. If the page offers `action=editsubmission`,
+   it fetches and parses the edit form. The form is the gate: dates never decide, and
+   `error/nopermission` or a closed notice makes the detail read-only instead of an
+   error. A failed edit-form read is a warning too: the detail degrades to
+   `can_edit = false` with `edit_form_unavailable`, because a preview form is not worth
+   losing the page over. Comments are a secondary read: a failure becomes a warning. A
+   graded page refreshes `activities.grade`, `graded` and `submitted` with a narrow
+   `UPDATE`, and only when the page's state parses.
+2. `begin_submission` refuses a group activity, a page with no form (`closed`, `not_open`,
+   `not_editable`) and an activity already writing (`in_flight`), learns whether the
+   confirmation will ask for the statement, stores a session and returns the form with its
+   `session_id` and `expires_at`.
+3. `pick_submission_files` opens the native multi-file dialog in `spawn_blocking`, filtered
+   by the form's accepted extensions, and returns name, size and path of each file.
+4. `upload_submission_file` validates the file before any request: the assignment accepts
+   files, the form has an upload repository, the path is a file, and the size, the draft
+   area total, the file count and the extension fit the parsed limits. It uploads and
+   remembers the name the server confirmed.
+5. `delete_submission_file` deletes only a name the session holds, so a stale screen cannot
+   remove a file the student did not choose.
+6. `submit_assignment` claims the session, re-lists the draft area and compares the exact
+   names, saves with `submitbutton=Guardar cambios`, and when Moodle kept a draft posts the
+   confirmation with `submitbutton=Continuar` and `submissionstatement=1` when required.
+   The session is consumed, the page is re-read, and the answer carries a refreshed detail.
+7. `cancel_submission` drops the session and writes nothing.
+8. `add_submission_comment` posts one comment after re-reading the page, and proves it
+   landed by comparing the comment list before and after.
+
+### The session store
+
+- **30-minute TTL.** A sesskey, a draft itemid and a form action stop being current long
+  before an hour. Expired sessions are purged on every access.
+- **One session per activity.** Starting the editor again replaces the previous session for
+  that activity.
+- **Per-activity in-flight claim.** `begin` refuses while any session of the activity is
+  writing, and `submit` claims atomically, so two windows cannot post twice. The claim is
+  never released; the session is removed when the flow ends.
+- The session owns the sesskey, the form action and hidden fields, the draft itemid, the
+  upload repository, the limits, the accepted types, the statement and the comment target.
+  The interface sees the form DTO and a session id; it never sees the sesskey, the hidden
+  fields or the comment target.
+
+### Sanitization
+
+Moodle HTML never reaches the interface raw. `sanitize_html` runs `ammonia` with a fixed
+structural allowlist (`p`, `br`, inline formatting, lists, headings, tables, `code`,
+`pre`, `blockquote`, `div`, `span`). Every attribute is dropped except `colspan`,
+`rowspan`, `span` and `start`, and no URL scheme is allowed, so a link keeps its text and
+an image disappears. The description, the statement, the feedback and the comments all go
+through it, including the comment list the parser keeps.
+
+Online text is the reverse direction: `text_to_html` escapes the textarea and turns blank
+lines into paragraphs before saving, and `html_to_text` flattens the HTML Moodle already
+stored so the editor shows plain text and an unchanged submission round-trips.
+
+### Results
+
+`begin`, upload, delete and pick return a DTO with an optional stable `code`.
+`submit_assignment` returns `SubmitOutcome { state, code, message, detail }`:
+
+- `submitted`: the page shows the submission.
+- `draft_not_confirmed`: the save landed as a draft but the confirmation did not (missing
+  page, refused statement, unreadable answer); the code is `confirm_failed`. The UI says
+  the draft was saved and was not sent for grading.
+- `failed`: the outcome is not confirmed. Nothing may have landed, or a draft may be
+  waiting in the draft area (`confirm_unverified`); the UI refreshes before offering a
+  retry.
+
+A detail never fails on a partial read: it carries warning tokens instead. The page
+notice, when there is one, arrives first; then `live_unavailable` (the page could not be
+fetched or parsed, so the body is the local snapshot), `edit_form_unavailable` (the
+preview form could not be read) and `comments_unavailable`.
+
+These are the coded refusals the backend can report:
+
+| Code                                                      | When                                                                    |
+| --------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `closed`, `not_open`, `not_editable`                      | The page offers no edit form, or a notice rejects the save              |
+| `group_not_supported`                                     | The assignment has a `Grupo` row                                        |
+| `in_flight`                                               | Another flow for the same activity is running                           |
+| `session_expired`                                         | The session id is unknown or older than 30 minutes                     |
+| `no_files`, `no_upload_repo`                              | The form has no file area or no upload repository                      |
+| `invalid_file`, `file_not_found`                          | The picked path is not a usable file, or the session lacks that name   |
+| `file_too_large`, `area_too_large`, `max_files`, `file_type` | The file breaks the parsed size, count or extension limits          |
+| `area_unverified`                                         | An existing draft size is unknown, so the area limit cannot be checked |
+| `upload_rejected`                                         | The upload endpoint answered with an error                             |
+| `statement_required`                                      | The statement is required and was not accepted                         |
+| `file_missing`                                            | The draft list does not match the files the session expects            |
+| `submission_modified`                                     | Moodle rejected the save because the submission changed since the form was read |
+| `empty`                                                   | Moodle rejected the save because there is nothing to submit            |
+| `confirm_failed`                                          | The draft was saved but the confirmation did not complete              |
+| `confirm_unverified`                                      | The confirmation answer could not be verified; refresh before retrying |
+| `unknown`                                                 | A rejected save whose notice matches none of the above                 |
+
+A `failed` run leaves the local row untouched, with one exception: a failed run that
+carries the page it re-read (an unverified confirmation) clears only `content_hash`, so
+the next sync reads the activity again instead of trusting a stale hash. Its `submitted`,
+`graded` and grade are not touched, because an unverified answer is not proof that nothing
+landed. A landed run updates `activities` (`submitted`, grade, dates, status) and clears
+`content_hash` so the next sync re-reads the page; a draft over an earlier submission
+keeps the row submitted, and an unreadable answer is never reported as "nothing was sent".
+The grade in a refreshed detail is persisted by a narrow `UPDATE` that never clears it and
+also writes `submitted`, so a graded row can never keep `submitted = false`.
+
+### The dialog capability
+
+`src-tauri/capabilities/default.json` grants `dialog:default` to the main window, and
+`pick_submission_files` is its only user. The backend validates every selected path before
+uploading; the interface shows name, size and a remove button, and no path is logged.
+
+## 9. Data model
 
 SQLite in WAL mode at `%APPDATA%\com.santotomas.rustapp\panel.db`, with
 `synchronous=NORMAL` and the WAL capped at 8 MB. `PRAGMA optimize` and a truncating
@@ -209,7 +356,7 @@ order, and nothing is deleted on a source failure.
 `last_seen_at` exists only to support the 7-day archiving rule; `first_seen_at` and
 `acknowledged_at` drive the "new" badge.
 
-## 9. Course linking
+## 10. Course linking
 
 A course may exist in Moodle, in Banner, or in both. The app never hides one.
 
@@ -221,7 +368,7 @@ A course may exist in Moodle, in Banner, or in both. The app never hides one.
 The term must match when both sides carry one. Grouping is by code, so lecture and lab
 appear under the same card with two sections.
 
-## 10. Interface
+## 11. Interface
 
 The interface is Rust: Dioxus 0.7 with client-side rendering, compiled to WebAssembly
 and embedded in the Tauri window. There is no Node toolchain; the only JavaScript is the
@@ -267,20 +414,24 @@ wasm-bindgen glue that `dx` generates.
   origin. The browser window shares the authenticated WebView2 profile, so the policy
   is also the security boundary for source pages opened in it.
 
-## 11. Commands and DTOs
+## 12. Commands and DTOs
 
-`commands/` exposes 33 commands. Reads return DTOs re-exported by `commands/dto.rs` from
+`commands/` exposes 45 commands. Reads return DTOs re-exported by `commands/dto.rs` from
 `crates/contracts`; the UI never sees database models and the backend never sees
-interface types.
+interface types. Only `upload_submission_file`, `delete_submission_file`,
+`submit_assignment` and `add_submission_comment` write; `get_task_detail` and
+`begin_submission` read the live assignment page, and `pick_submission_files` and
+`cancel_submission` do not touch Moodle.
 
-| Group     | Commands                                                                                                                                              |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Session   | `connect(source?)`, `session_state`, `refresh_session`                                                                                                |
-| Sync      | `start_sync`, `cancel_sync`, `sync_status`                                                                                                            |
-| Reads     | `get_dashboard`, `has_local_data`, `list_courses`, `get_course`, `list_tasks`, `list_resources`, `list_grades`, `get_schedule`, `list_news`, `search`, `recent_searches` |
-| Settings  | `get_settings`, `save_settings`, `set_language`, `set_window_theme`                                                                                   |
-| Downloads | `download_file`, `open_downloaded`, `open_downloads_folder`                                                                                          |
-| Actions   | `acknowledge`, `open_in_app`, `export_data`, `clear_downloads`, `recovery_notice`, `clear_data`, `notification_permission`, `request_notification_permission`, `send_notification` |
+| Group      | Commands                                                                                                                                              |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Session    | `connect(source?)`, `session_state`, `refresh_session`                                                                                                |
+| Sync       | `start_sync`, `cancel_sync`, `sync_status`                                                                                                            |
+| Reads      | `get_dashboard`, `has_local_data`, `list_courses`, `get_course`, `list_tasks`, `list_resources`, `list_grades`, `get_schedule`, `list_news`, `list_sync_runs`, `list_archive`, `search`, `recent_searches` |
+| Submission | `get_task_detail`, `begin_submission`, `upload_submission_file`, `delete_submission_file`, `pick_submission_files`, `submit_assignment`, `cancel_submission`, `add_submission_comment` |
+| Settings   | `get_settings`, `save_settings`, `set_language`, `set_window_theme`                                                                                   |
+| Downloads  | `download_file`, `open_downloaded`, `open_downloads_folder`                                                                                          |
+| Actions    | `acknowledge`, `open_in_app`, `export_data`, `export_calendar`, `clear_downloads`, `recovery_notice`, `reset_onboarding`, `clear_data`, `notification_permission`, `request_notification_permission`, `send_notification` |
 
 Filters (`TaskFilter`, `ResourceFilter`) travel lowercase so the JSON stays
 `"overdue"`, `"new"`. `no_data` is spelled out in the enum because the lowercase rename
@@ -306,7 +457,7 @@ job in the download worker and returns, then the UI follows `download://started`
 `download://progress` byte counts (one every 256 KiB plus a final one) until the matching
 `download://finished` or `download://error` arrives.
 
-## 12. Decisions and tradeoffs
+## 13. Decisions and tradeoffs
 
 | Decision                                                                | Alternative                          | Why                                                                 | Cost if wrong                                                  |
 | ----------------------------------------------------------------------- | ------------------------------------ | ------------------------------------------------------------------- | -------------------------------------------------------------- |
@@ -327,8 +478,12 @@ job in the download worker and returns, then the UI follows `download://started`
 | JSON snapshot of the durable tables                                     | Dump the SQLite file                 | A portable export does not need the WAL or the FTS index            | The search index and run logs are excluded; there is no import |
 | Clear only the recorded download paths                                  | Wipe the downloads folder            | The folder is user-configurable and may be broad                    | A file not recorded in the database is left alone              |
 | Move a corrupt database aside                                           | Delete it and start over             | The old file is the only way to recover data                        | A backup file stays beside the database                        |
+| Submission writes only through explicit commands                        | Let sync, a retry or a background task write | A submission is the one change the student asks for; consent is the boundary | A background path could post without consent        |
+| One session per activity with a 30-minute TTL                           | Persist the form, sesskey and itemid | Those values expire, and a stale draft writes to the wrong area     | The editor is reopened after 30 minutes                        |
+| `ammonia` allowlist without attributes                                  | Render Moodle HTML in a sandboxed frame | The detail stays plain Dioxus markup; a link is text, not a navigation | Feedback tables lose links and images                      |
+| Re-read the page before reporting an outcome                            | Trust the POST's status code         | Moodle answers 200 for a saved draft, an error page or a refused confirmation | One extra request per submission                      |
 
-## 13. Extension points
+## 14. Extension points
 
 **Add a data source**
 

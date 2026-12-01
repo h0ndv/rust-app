@@ -9,4 +9,5 @@ pub mod resources;
 pub mod schedule;
 pub mod search;
 pub mod settings;
+pub mod task_detail;
 pub mod tasks;

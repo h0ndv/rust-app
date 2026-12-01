@@ -2,9 +2,10 @@ use std::future::Future;
 use std::rc::Rc;
 
 use contracts::{
-    ArchiveEntryDto, CourseDetailDto, CourseGroupDto, DashboardDto, GradesDto, NewsItemDto,
-    NewsKind, RecoveryNoticeDto, ResourceDto, ResourceFilter, ScheduleEventDto, SearchResultsDto,
-    SessionState, SettingsDto, Source, SyncRunDto, SyncStatus, TaskDto, TaskFilter,
+    ArchiveEntryDto, CourseDetailDto, CourseGroupDto, DashboardDto, DeleteResultDto, GradesDto,
+    NewsItemDto, NewsKind, PickResultDto, RecoveryNoticeDto, ResourceDto, ResourceFilter,
+    ScheduleEventDto, SearchResultsDto, SessionState, SettingsDto, Source, StartResultDto,
+    SubmitOutcome, SyncRunDto, SyncStatus, TaskDetailDto, TaskDto, TaskFilter, UploadResultDto,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -87,6 +88,86 @@ impl Api {
         filter: TaskFilter,
     ) -> impl Future<Output = Result<Vec<TaskDto>, UiError>> {
         self.call("list_tasks", json!({ "filter": filter }))
+    }
+
+    pub fn get_task_detail(
+        &self,
+        activity_id: &str,
+    ) -> impl Future<Output = Result<TaskDetailDto, UiError>> {
+        self.call("get_task_detail", json!({ "activityId": activity_id }))
+    }
+
+    /// Opens the editor. A coded refusal (`closed`, `not_open`, `in_flight`,
+    /// `session_expired`) is a value: only transport failures are `Err`.
+    pub fn begin_submission(
+        &self,
+        activity_id: &str,
+    ) -> impl Future<Output = Result<StartResultDto, UiError>> {
+        self.call("begin_submission", json!({ "activityId": activity_id }))
+    }
+
+    pub fn upload_submission_file(
+        &self,
+        session_id: &str,
+        path: &str,
+    ) -> impl Future<Output = Result<UploadResultDto, UiError>> {
+        self.call(
+            "upload_submission_file",
+            json!({ "sessionId": session_id, "path": path }),
+        )
+    }
+
+    pub fn delete_submission_file(
+        &self,
+        session_id: &str,
+        name: &str,
+    ) -> impl Future<Output = Result<DeleteResultDto, UiError>> {
+        self.call(
+            "delete_submission_file",
+            json!({ "sessionId": session_id, "name": name }),
+        )
+    }
+
+    pub fn pick_submission_files(
+        &self,
+        session_id: &str,
+    ) -> impl Future<Output = Result<PickResultDto, UiError>> {
+        self.call("pick_submission_files", json!({ "sessionId": session_id }))
+    }
+
+    /// The submit consumes the session, so a landed result must never be
+    /// retried because a follow-up read failed.
+    pub fn submit_assignment(
+        &self,
+        session_id: &str,
+        online_text: &str,
+        statement_accepted: bool,
+    ) -> impl Future<Output = Result<SubmitOutcome, UiError>> {
+        self.call(
+            "submit_assignment",
+            json!({
+                "sessionId": session_id,
+                "onlineText": online_text,
+                "statementAccepted": statement_accepted,
+            }),
+        )
+    }
+
+    pub fn cancel_submission(&self, session_id: &str) -> impl Future<Output = Result<(), UiError>> {
+        self.call("cancel_submission", json!({ "sessionId": session_id }))
+    }
+
+    /// Comments have no expected-code channel: every failure is an `AppError`
+    /// and is reported as a toast, never as a failed submission.
+    pub fn add_submission_comment(
+        &self,
+        activity_id: &str,
+        content: &str,
+    ) -> impl Future<Output = Result<(), UiError>> {
+        self.call(
+            "add_submission_comment",
+            json!({ "activityId": activity_id, "content": content }),
+        )
     }
 
     pub fn list_resources(

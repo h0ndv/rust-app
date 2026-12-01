@@ -1,0 +1,51 @@
+{
+  "itemid": 444444,
+  "path": [
+    {
+      "name": "Archivos",
+      "path": "/"
+    }
+  ],
+  "list": [
+    {
+      "filename": "entrega.pdf",
+      "filepath": "/",
+      "fullname": "entrega.pdf",
+      "size": 802606,
+      "filesize": "783.8 KB",
+      "sortorder": 0,
+      "type": "file",
+      "url": "https://aulasvirtuales.santotomas.cl/draftfile.php/1/user/draft/444444/entrega.pdf"
+    },
+    {
+      "filename": "datos.zip",
+      "filepath": "/",
+      "fullname": "datos.zip",
+      "size": 1048576,
+      "filesize": "1 MB",
+      "sortorder": 1,
+      "type": "zip",
+      "url": "https://aulasvirtuales.santotomas.cl/draftfile.php/1/user/draft/444444/datos.zip"
+    },
+    {
+      "filename": ".",
+      "filepath": "/carpeta/",
+      "fullname": "carpeta",
+      "size": 0,
+      "filesize": 0,
+      "sortorder": 2,
+      "type": "folder",
+      "url": ""
+    },
+    {
+      "filename": "",
+      "filepath": "/",
+      "fullname": "",
+      "size": 0,
+      "type": "file",
+      "url": ""
+    }
+  ],
+  "filecount": 2,
+  "filesize": 1851182
+}

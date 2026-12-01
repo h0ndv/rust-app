@@ -126,6 +126,42 @@ pub fn TextInput(
     }
 }
 
+/// A multiline text field. `label` renders a visible caption above the control;
+/// `aria_label` names fields whose surrounding heading already carries the
+/// visible copy. The online text and the submission comments are multiline, so
+/// they use this instead of `TextInput`.
+#[component]
+pub fn TextArea(
+    value: String,
+    oninput: EventHandler<String>,
+    #[props(default)] label: Option<String>,
+    #[props(default)] aria_label: Option<String>,
+    #[props(default)] placeholder: Option<String>,
+    #[props(default)] rows: Option<u32>,
+    #[props(default)] class: String,
+) -> Element {
+    let classes = format!(
+        "w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none {class}"
+    );
+    let rows = rows.unwrap_or(4);
+
+    rsx! {
+        label { class: "flex flex-col gap-1 text-sm",
+            if let Some(label) = label {
+                span { class: "font-medium", "{label}" }
+            }
+            textarea {
+                class: classes,
+                rows: "{rows}",
+                placeholder,
+                aria_label,
+                value: "{value}",
+                oninput: move |event| oninput.call(event.value()),
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SelectOption {
     pub value: String,
