@@ -112,6 +112,7 @@ pub struct SessionManager {
     http: HttpClient,
     state: Mutex<SessionState>,
     last_focus_check: Mutex<Instant>,
+    connect_lock: Mutex<()>,
     emitter: Option<EventEmitter>,
 }
 
@@ -122,6 +123,7 @@ impl SessionManager {
             http: HttpClient::new(USER_AGENT),
             state: Mutex::new(SessionState::Disconnected),
             last_focus_check: Mutex::new(Instant::now()),
+            connect_lock: Mutex::new(()),
             emitter,
         }
     }
@@ -164,6 +166,9 @@ impl SessionManager {
     }
 
     pub async fn connect_all(&self) -> Result<SessionState, AppError> {
+        // Two flows sharing the auth window invalidate each other's tickets;
+        // a second Connect waits for the first attempt to finish.
+        let _connect = self.connect_lock.lock().await;
         let mut failed = 0usize;
 
         for source in Source::ALL {
@@ -182,6 +187,7 @@ impl SessionManager {
     }
 
     pub async fn ensure(&self, source: Source) -> Result<(), AppError> {
+        let _connect = self.connect_lock.lock().await;
         if self.health(source).await? {
             let next = {
                 let current = self.state.lock().await;

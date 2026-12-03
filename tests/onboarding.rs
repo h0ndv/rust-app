@@ -86,7 +86,9 @@ fn welcome_explains_privacy_connect_and_language() {
         "html was {html}"
     );
     assert!(
-        html.contains("It never submits, uploads or changes anything."),
+        html.contains(
+            "The app reads Moodle, Ellucian and Banner, and only writes a Moodle assignment submission or comment."
+        ),
         "html was {html}"
     );
     assert!(

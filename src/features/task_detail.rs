@@ -147,7 +147,7 @@ impl EditorState {
     /// reseeds the form and the files, while both the typed text and the typed
     /// comment survive because neither was written by the dead session. The
     /// statement is accepted again. Text is only restored when the new form
-    /// still has an online-text field; otherwise it would be invisible and the
+    /// still has an online-text field; otherwise the text would be lost and the
     /// backend would ignore it.
     pub fn retry(&mut self, form: SubmissionFormDto) {
         let text = std::mem::take(&mut self.text);

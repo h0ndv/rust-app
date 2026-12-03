@@ -12,9 +12,15 @@ use crate::banner::parser;
 use crate::error::AppError;
 use crate::http::HttpClient;
 
+use super::cas::is_login_error;
+
 pub const BANNER_BASE: &str =
     "https://selferviceprd.santotomas.cl/StudentSelfService/studentGrades";
 const WINDOW: &str = "banner";
+const LOGIN_TIMEOUT: Duration = Duration::from_secs(30);
+const WINDOW_POLL: Duration = Duration::from_millis(500);
+const DESTROY_WAIT: Duration = Duration::from_millis(50);
+const DESTROY_ATTEMPTS: usize = 20;
 pub const COMPONENTS_BASE: &str =
     "https://selferviceprd.santotomas.cl/StudentSelfService/componentDetails";
 
@@ -128,7 +134,10 @@ impl BannerClient {
 
         tracing::debug!(status, bytes = body.len(), url, "Banner window fetch");
 
-        if matches!(status, 401 | 403) || parser::looks_like_sso(&body) {
+        if needs_reconnect(status, &body) {
+            // The page cannot refresh its own session; the next call must open
+            // a fresh window instead of reusing this one.
+            let _ = window.destroy();
             return Err(AppError::Unauthorized);
         }
         if body.trim().is_empty() {
@@ -144,7 +153,29 @@ impl BannerClient {
     async fn window(&self) -> Result<WebviewWindow, AppError> {
         let app = self.session.app();
         if let Some(window) = app.get_webview_window(WINDOW) {
-            return Ok(window);
+            let ready = window
+                .url()
+                .ok()
+                .is_some_and(|url| cached_window_is_ready(&url));
+            if ready {
+                return Ok(window);
+            }
+
+            // A hidden window left on `/login/error` or on an expired page
+            // cannot authenticate by itself: any prompt would be invisible.
+            // Close it and start from the grades page.
+            let _ = window.destroy();
+            for _ in 0..DESTROY_ATTEMPTS {
+                if app.get_webview_window(WINDOW).is_none() {
+                    break;
+                }
+                tokio::time::sleep(DESTROY_WAIT).await;
+            }
+            if app.get_webview_window(WINDOW).is_some() {
+                return Err(AppError::Internal(
+                    "could not close the expired Banner window".into(),
+                ));
+            }
         }
 
         let url = Url::parse(BANNER_BASE)
@@ -157,20 +188,26 @@ impl BannerClient {
             .build()
             .map_err(|e| AppError::Internal(format!("could not open Banner: {e}")))?;
 
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
+        let deadline = tokio::time::Instant::now() + LOGIN_TIMEOUT;
         loop {
-            if let Ok(current) = window.url()
-                && Source::Banner.is_ready(&current)
-            {
-                return Ok(window);
+            let current = window
+                .url()
+                .map_err(|e| AppError::Internal(format!("could not read the Banner URL: {e}")))?;
+
+            match window_step(&current, tokio::time::Instant::now() >= deadline) {
+                WindowStep::Ready => return Ok(window),
+                WindowStep::LoginError => {
+                    let _ = window.destroy();
+                    return Err(AppError::Unauthorized);
+                }
+                WindowStep::Timeout => {
+                    let _ = window.destroy();
+                    return Err(AppError::Network(
+                        "Banner login did not finish; reconnect from the session banner".into(),
+                    ));
+                }
+                WindowStep::Wait => tokio::time::sleep(WINDOW_POLL).await,
             }
-            if tokio::time::Instant::now() >= deadline {
-                let _ = window.destroy();
-                return Err(AppError::Network(
-                    "Banner did not finish authentication within 2 minutes".into(),
-                ));
-            }
-            tokio::time::sleep(Duration::from_millis(500)).await;
         }
     }
 }
@@ -224,10 +261,47 @@ fn should_retry_in_window(text: &str) -> bool {
     text.trim().is_empty() || parser::looks_like_sso(text)
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum WindowStep {
+    Ready,
+    LoginError,
+    Timeout,
+    Wait,
+}
+
+fn window_step(url: &Url, timed_out: bool) -> WindowStep {
+    if Source::Banner.is_ready(url) {
+        return WindowStep::Ready;
+    }
+    if is_login_error(url) {
+        return WindowStep::LoginError;
+    }
+    if timed_out {
+        return WindowStep::Timeout;
+    }
+    WindowStep::Wait
+}
+
+fn cached_window_is_ready(url: &Url) -> bool {
+    Source::Banner.is_ready(url)
+}
+
+fn needs_reconnect(status: u64, body: &str) -> bool {
+    matches!(status, 401 | 403) || parser::looks_like_sso(body)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{should_retry_in_window, window_payload, window_script};
+    use super::{
+        WindowStep, cached_window_is_ready, needs_reconnect, should_retry_in_window,
+        window_payload, window_script, window_step,
+    };
     use serde_json::json;
+    use url::Url;
+
+    fn url(value: &str) -> Url {
+        Url::parse(value).unwrap()
+    }
 
     #[test]
     fn the_window_answer_is_read_as_an_object_or_as_encoded_json() {
@@ -270,5 +344,76 @@ mod tests {
     #[test]
     fn json_does_not_retry() {
         assert!(!should_retry_in_window(r#"{"success":true,"data":[]}"#));
+    }
+
+    #[test]
+    fn a_ready_banner_page_returns_the_window() {
+        assert_eq!(
+            window_step(
+                &url("https://selferviceprd.santotomas.cl/StudentSelfService/studentGrades"),
+                false
+            ),
+            WindowStep::Ready
+        );
+    }
+
+    #[test]
+    fn the_login_error_page_fails_before_the_deadline() {
+        let error = url("https://selferviceprd.santotomas.cl/StudentSelfService/login/error");
+        assert_eq!(window_step(&error, false), WindowStep::LoginError);
+        assert_eq!(window_step(&error, true), WindowStep::LoginError);
+    }
+
+    #[test]
+    fn an_unfinished_login_times_out() {
+        assert_eq!(
+            window_step(&url("https://logineis.santotomas.cl/cas/login"), true),
+            WindowStep::Timeout
+        );
+    }
+
+    #[test]
+    fn a_login_still_in_progress_keeps_waiting() {
+        assert_eq!(
+            window_step(
+                &url(
+                    "https://login.microsoftonline.com/3bb118c0-bb1e-4418-87e5-d176550897cb/saml2"
+                ),
+                false
+            ),
+            WindowStep::Wait
+        );
+    }
+
+    #[test]
+    fn a_cached_window_is_reused_only_on_the_grades_page() {
+        assert!(cached_window_is_ready(&url(
+            "https://selferviceprd.santotomas.cl/StudentSelfService/studentGrades"
+        )));
+        assert!(!cached_window_is_ready(&url(
+            "https://selferviceprd.santotomas.cl/StudentSelfService/login/error"
+        )));
+        assert!(!cached_window_is_ready(&url(
+            "https://logineis.santotomas.cl/cas/login"
+        )));
+    }
+
+    #[test]
+    fn a_401_or_403_answer_requires_a_reconnect() {
+        assert!(needs_reconnect(401, ""));
+        assert!(needs_reconnect(403, ""));
+    }
+
+    #[test]
+    fn an_sso_page_requires_a_reconnect() {
+        assert!(needs_reconnect(
+            200,
+            "<!DOCTYPE html><html><body>login.microsoftonline.com</body></html>"
+        ));
+    }
+
+    #[test]
+    fn a_normal_json_answer_does_not_require_a_reconnect() {
+        assert!(!needs_reconnect(200, r#"{"success":true,"data":[]}"#));
     }
 }

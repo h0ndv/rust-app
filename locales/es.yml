@@ -123,8 +123,8 @@ _version: 2
   es: 'Antes de empezar'
 'onboarding.privacy':
   es: 'Todo se guarda en este computador. No hay servidor central ni telemetría.'
-'onboarding.readOnly':
-  es: 'La app solo lee Moodle, Ellucian y Banner. No entrega, sube ni modifica nada.'
+'onboarding.writePath':
+  es: 'La app lee Moodle, Ellucian y Banner, y solo escribe una entrega o un comentario de Moodle.'
 'onboarding.password':
   es: 'Tu contraseña y el MFA se escriben en la ventana de Microsoft, nunca en la app.'
 'onboarding.connect':

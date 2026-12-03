@@ -169,7 +169,7 @@ pub fn OnboardingView(
                         }
                         ul { class: "flex list-disc flex-col gap-1 pl-5 text-sm text-muted-foreground",
                             li { "{t(\"onboarding.privacy\")}" }
-                            li { "{t(\"onboarding.readOnly\")}" }
+                            li { "{t(\"onboarding.writePath\")}" }
                             li { "{t(\"onboarding.password\")}" }
                         }
                     }

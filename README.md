@@ -2,7 +2,8 @@
 
 Desktop client that gathers **Moodle**, **Ellucian Experience** and **Banner 9** in one
 interface: courses, tasks, resources, schedule and grades. Everything is stored locally
-in SQLite. The app only reads; it never submits, uploads or edits anything upstream.
+in SQLite. It reads the three sources and only writes upstream when the student submits a
+Moodle assignment or posts a submission comment from the assignment screen.
 
 The app does not have a name yet; `rust-app` is the placeholder used by the repository and the bundle.
 

@@ -1274,7 +1274,7 @@ fn a_retry_drops_the_text_when_the_new_form_has_no_online_text() {
     assert_eq!(editor.mode, DetailMode::Edit);
     assert!(
         editor.text.is_empty(),
-        "invisible text must not survive the reseed"
+        "the typed text must not survive the reseed"
     );
     assert_eq!(editor.comment, "Mi comentario");
 }
