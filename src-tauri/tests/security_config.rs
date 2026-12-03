@@ -1,4 +1,5 @@
 use serde_json::Value;
+use url::Url;
 
 const CONFIG: &str = include_str!("../tauri.conf.json");
 
@@ -41,12 +42,21 @@ fn production_csp_locks_the_webview_down() {
 }
 
 #[test]
-fn dev_csp_allows_vite_hmr() {
-    let csp = &config()["app"]["security"]["devCsp"];
-    assert_eq!(
-        csp["connect-src"].as_str(),
-        Some("'self' ipc: http://ipc.localhost ws://localhost:5173")
-    );
+fn dev_csp_allows_the_frontend_hmr() {
+    let config = config();
+    let dev_url = Url::parse(
+        config["build"]["devUrl"]
+            .as_str()
+            .expect("build.devUrl must be a string"),
+    )
+    .expect("build.devUrl must be a URL");
+    let port = dev_url
+        .port()
+        .expect("build.devUrl must include an explicit port");
+    let expected = format!("'self' ipc: http://ipc.localhost ws://localhost:{port}");
+
+    let csp = &config["app"]["security"]["devCsp"];
+    assert_eq!(csp["connect-src"].as_str(), Some(expected.as_str()));
     assert_eq!(
         csp["script-src"].as_str(),
         Some("'self' 'unsafe-inline' 'unsafe-eval'")

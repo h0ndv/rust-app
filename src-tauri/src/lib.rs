@@ -51,8 +51,21 @@ pub fn run() {
                 .find(|window| window.label == auth::MAIN_WINDOW)
                 .expect("main window config");
 
+            // The dev server port comes from the effective `build.devUrl`; the
+            // dev script starts `dx` on the same value, so the guard follows
+            // the config instead of a hardcoded constant.
+            let dev_port = if tauri::is_dev() {
+                app.config()
+                    .build
+                    .dev_url
+                    .as_ref()
+                    .and_then(|url| url.port())
+            } else {
+                None
+            };
+
             tauri::WebviewWindowBuilder::from_config(app.handle(), main_config)?
-                .on_navigation(|url| crate::security::app_url(url, tauri::is_dev()))
+                .on_navigation(move |url| crate::security::app_url(url, dev_port))
                 .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
                 .build()?;
 

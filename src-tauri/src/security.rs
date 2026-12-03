@@ -28,17 +28,14 @@ pub fn parse_trusted(value: &str) -> Result<Url, AppError> {
     }
 }
 
-/// The port `dx serve` binds in development. It must match `build.devUrl` in
-/// `tauri.conf.json` and the `--port` in `scripts/dev.ps1`. 1420 is unusable on
-/// machines where Hyper-V reserves 1401-1600, because the bind fails with
-/// WSAEACCES (10013).
-pub const DEV_PORT: u16 = 5173;
-
-pub fn app_url(url: &Url, dev: bool) -> bool {
+/// The dev UI is served from the `build.devUrl` origin; only that port may
+/// drive the main window. In production `dev_port` is `None` and no HTTP
+/// origin is accepted.
+pub fn app_url(url: &Url, dev_port: Option<u16>) -> bool {
     match (url.scheme(), url.host_str()) {
         ("tauri", Some("localhost")) => true,
         ("http" | "https", Some("tauri.localhost")) => url.port().is_none(),
-        ("http", _) => dev && url.port() == Some(DEV_PORT),
+        ("http", _) => dev_port.is_some_and(|port| url.port() == Some(port)),
         _ => false,
     }
 }
@@ -102,7 +99,7 @@ mod tests {
             "https://tauri.localhost/",
             "tauri://localhost/index.html",
         ] {
-            assert!(app_url(&Url::parse(allowed).unwrap(), false), "{allowed}");
+            assert!(app_url(&Url::parse(allowed).unwrap(), None), "{allowed}");
         }
         for rejected in [
             "https://evil.com/",
@@ -110,21 +107,18 @@ mod tests {
             "http://tauri.localhost:444/",
             "tauri://evil.com/",
         ] {
-            assert!(
-                !app_url(&Url::parse(rejected).unwrap(), false),
-                "{rejected}"
-            );
+            assert!(!app_url(&Url::parse(rejected).unwrap(), None), "{rejected}");
         }
     }
 
     #[test]
-    fn dev_origin_is_allowed_only_in_dev() {
-        let local = Url::parse(&format!("http://localhost:{DEV_PORT}/")).unwrap();
-        assert!(app_url(&local, true));
-        assert!(!app_url(&local, false));
+    fn dev_origin_is_allowed_only_for_the_configured_port() {
+        let local = Url::parse("http://localhost:5173/").unwrap();
+        assert!(app_url(&local, Some(5173)));
+        assert!(!app_url(&local, Some(5174)));
+        assert!(!app_url(&local, None));
 
-        let lan = Url::parse(&format!("http://192.168.1.10:{DEV_PORT}/")).unwrap();
-        assert!(app_url(&lan, true));
-        assert!(!app_url(&lan, false));
+        let lan = Url::parse("http://192.168.1.10:5173/").unwrap();
+        assert!(app_url(&lan, Some(5173)));
     }
 }
