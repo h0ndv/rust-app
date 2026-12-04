@@ -40,6 +40,7 @@ alone copies the web bundle to `dist\public`, the directory Tauri embeds.
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Layers, authentication, sync pipeline, data model, decisions |
 | [`docs/SOURCES.md`](docs/SOURCES.md)           | Verified endpoints and payloads of the three sources         |
 | [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md)   | Commands, formatting, testing and known traps                |
+| [`docs/SUBMISSION.md`](docs/SUBMISSION.md)     | Submission matrix, safety and the release gate for the only write |
 
 ## Structure
 

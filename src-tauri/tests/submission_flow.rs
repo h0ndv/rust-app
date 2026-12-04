@@ -287,6 +287,11 @@ impl SubmissionClient for FakeClient {
         Ok(inner.confirm_html.clone())
     }
 
+    async fn fetch_upload_repository(&self, _form: &SubmissionForm) -> Result<String, AppError> {
+        self.record("upload_repository");
+        Ok("5".to_string())
+    }
+
     async fn upload_draft_file(
         &self,
         _target: &UploadTarget,
@@ -398,6 +403,7 @@ fn empty_form() -> SubmissionForm {
         user_id: 1,
         itemid: "1".to_string(),
         repo_id: "5".to_string(),
+        client_id: "test-client".to_string(),
         context_id: 1,
         max_files: None,
         max_bytes: None,

@@ -196,6 +196,7 @@ mod tests {
                 user_id: 1,
                 itemid: String::new(),
                 repo_id: String::new(),
+                client_id: String::new(),
                 context_id: 0,
                 max_files: None,
                 max_bytes: None,

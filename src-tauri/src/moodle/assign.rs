@@ -346,6 +346,7 @@ pub struct SubmissionForm {
     pub user_id: i64,
     pub itemid: String,
     pub repo_id: String,
+    pub client_id: String,
     pub context_id: i64,
     pub max_files: Option<u64>,
     pub max_bytes: Option<u64>,
@@ -464,6 +465,52 @@ fn upload_repository(config: &Value) -> String {
         }
     }
     String::new()
+}
+
+/// Current Moodle ships an empty `repositories` map, so the id cannot be read
+/// from the form; 5 is the upload repository the picker requests.
+pub fn upload_repository_fields(form: &SubmissionForm) -> Vec<(String, String)> {
+    vec![
+        ("repo_id".to_string(), "5".to_string()),
+        ("p".to_string(), String::new()),
+        ("page".to_string(), String::new()),
+        ("env".to_string(), String::new()),
+        ("sesskey".to_string(), form.sesskey.clone()),
+        ("client_id".to_string(), form.client_id.clone()),
+        ("itemid".to_string(), form.itemid.clone()),
+        (
+            "maxbytes".to_string(),
+            form.max_bytes
+                .map(|value| value.to_string())
+                .unwrap_or_default(),
+        ),
+        (
+            "areamaxbytes".to_string(),
+            form.max_area_bytes
+                .map(|value| value.to_string())
+                .unwrap_or_else(|| "-1".to_string()),
+        ),
+        ("ctx_id".to_string(), form.context_id.to_string()),
+    ]
+}
+
+pub fn upload_repository_id(text: &str) -> Result<String, AppError> {
+    let value: Value = serde_json::from_str(text).map_err(|error| {
+        AppError::Parse(format!("the file picker answered invalid JSON: {error}"))
+    })?;
+    if value.get("upload").and_then(Value::as_object).is_none() {
+        return Err(AppError::Parse(
+            "the file picker offered no upload repository".into(),
+        ));
+    }
+    let id = json_text(&value, "repo_id");
+    if id.is_empty() {
+        Err(AppError::Parse(
+            "the file picker did not name the upload repository".into(),
+        ))
+    } else {
+        Ok(id)
+    }
 }
 
 fn draft_file(value: &Value) -> Option<DraftFile> {
@@ -649,6 +696,10 @@ pub fn parse_submission_form(html: &str) -> Result<Option<SubmissionForm>, AppEr
             })
             .unwrap_or_default(),
         repo_id: config.as_ref().map(upload_repository).unwrap_or_default(),
+        client_id: config
+            .as_ref()
+            .map(|config| json_text(config, "client_id"))
+            .unwrap_or_default(),
         context_id,
         max_files: limit(
             config
@@ -863,6 +914,7 @@ pub trait SubmissionClient: Send + Sync {
     async fn fetch_view(&self, cmid: i64) -> Result<String, AppError>;
     async fn fetch_edit_form(&self, cmid: i64) -> Result<String, AppError>;
     async fn fetch_confirm(&self, cmid: i64) -> Result<String, AppError>;
+    async fn fetch_upload_repository(&self, form: &SubmissionForm) -> Result<String, AppError>;
     async fn upload_draft_file(
         &self,
         target: &UploadTarget,

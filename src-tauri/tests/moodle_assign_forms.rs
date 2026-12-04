@@ -1,6 +1,6 @@
 use rust_app_lib::moodle::assign::{
     parse_comments_json, parse_confirmation, parse_draft_files, parse_submission_form,
-    parse_upload_outcome,
+    parse_upload_outcome, upload_repository_id,
 };
 
 #[test]
@@ -11,6 +11,7 @@ fn parses_the_new_form_limits_and_repo() {
 
     assert_eq!(form.itemid, "111111");
     assert_eq!(form.repo_id, "5");
+    assert_eq!(form.client_id, "test-client");
     assert_eq!(form.sesskey, "test-sesskey");
     assert_eq!(form.cmid, 22_131_066);
     assert_eq!(form.user_id, 1);
@@ -385,4 +386,18 @@ fn a_draft_listing_without_the_list_array_is_an_error() {
             "expected a parse error for {payload}"
         );
     }
+}
+
+#[test]
+fn the_live_picker_reports_the_upload_repository() {
+    let response = r#"{"nologin":true,"nosearch":true,"norefresh":true,"list":[],"dynload":false,"upload":{"label":"Adjunto","id":"repo-form"},"allowcaching":true,"repo_id":5}"#;
+
+    assert_eq!(upload_repository_id(response).unwrap(), "5");
+}
+
+#[test]
+fn a_picker_without_an_upload_form_is_refused() {
+    let response = r#"{"list":[],"repo_id":5}"#;
+
+    assert!(upload_repository_id(response).is_err());
 }

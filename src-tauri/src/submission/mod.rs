@@ -188,9 +188,18 @@ impl SubmissionService {
         let edit_html = self.client.fetch_edit_form(cmid).await?;
         // An absent form is a read-only page (closed, not open, or
         // `error/nopermission`), not a broken parse.
-        let Some(form) = parse_submission_form(&edit_html)? else {
+        let Some(mut form) = parse_submission_form(&edit_html)? else {
             return Err(start_refusal(view.state));
         };
+
+        // A failed lookup is not fatal: the editor opens and the upload
+        // reports `no_upload_repo`.
+        if form.has_files
+            && form.repo_id.is_empty()
+            && let Ok(repo) = self.client.fetch_upload_repository(&form).await
+        {
+            form.repo_id = repo;
+        }
 
         // The edit form is the source of truth for the save, but the
         // confirmation page carries the statement when the edit form has none.
@@ -1175,6 +1184,13 @@ mod tests {
             Err(AppError::Internal("unexpected read".into()))
         }
 
+        async fn fetch_upload_repository(
+            &self,
+            _form: &SubmissionForm,
+        ) -> Result<String, AppError> {
+            Err(AppError::Internal("unexpected read".into()))
+        }
+
         async fn upload_draft_file(
             &self,
             _target: &UploadTarget,
@@ -1242,6 +1258,7 @@ mod tests {
                 user_id: 1,
                 itemid: "1".to_string(),
                 repo_id: "5".to_string(),
+                client_id: "test-client".to_string(),
                 context_id: 1,
                 max_files: None,
                 max_bytes: None,

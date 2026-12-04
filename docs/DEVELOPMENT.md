@@ -38,8 +38,8 @@ Stop `tauri dev` before running `cargo test`: both write to the same target dire
 | `dx build --release`                                           | Optimised WebAssembly bundle                 |
 | `dx bundle --release`                                          | Bundle copied to `dist/public`               |
 | `cargo tauri build`                                            | Installers under `target/release/bundle`     |
-| `cargo test -p rust-app-ui`                                   | 256 interface tests                          |
-| `cd src-tauri; cargo test`                                    | 176 backend tests                            |
+| `cargo test -p rust-app-ui`                                   | 312 interface tests                          |
+| `cd src-tauri; cargo test`                                    | 331 backend tests                            |
 | `cargo test -p rust-app-contracts`                            | 10 wire-format tests                         |
 | `cargo test -p rust-app-ui --test e2e -- --ignored`           | Windows WebDriver smoke (needs tooling)      |
 | `wasm-pack test --headless --chrome --test wasm_smoke --features web` | Browser smoke for the Dioxus runtime |
@@ -87,7 +87,7 @@ All green. A failing test you did not cause still gets reported by name.
   `TauriTransport` only compiles for `wasm32`.
 - `crates/contracts/tests/wire.rs` pins the JSON shape shared by both sides.
 
-Current totals: 256 interface tests, 176 backend tests and 10 contract tests.
+Current totals: 312 interface tests, 331 backend tests and 11 contract tests.
 
 Fixtures are real pages from the account, so they are committed **scrubbed**:
 `src-tauri/tests/fixtures_privacy.rs` fails when a capture keeps a `sesskey`, an internal
@@ -202,9 +202,9 @@ exports `rust-app-calendar-<stamp>.ics` into the downloads folder.
 **Missing:** the manual checklist in §11 on a clean machine. The automated layer passes,
 including the wasm smoke; only the WebDriver e2e still needs its drivers.
 
-**Known gaps:** Moodle totals (the per-user report does not exist), Banner GPA (not
-persisted), announcements (no course exposed a recognizable news forum) and section
-fetches that could run four at a time.
+**Known gaps:** Moodle totals (the per-user report does not exist), announcements (no
+course exposed a recognizable news forum) and section fetches that could run four at a
+time.
 
 ## 11. Windows end-to-end checklist
 
@@ -215,15 +215,16 @@ do not mark one as passed from a machine that already has the app profile.
 
 ### 11.1 Automated layer
 
-Checked on 2026-11-28 on the development machine; the smoke rows keep their
-2026-11-25 result because the smoke harness itself did not change:
+Checked on 2026-12-04 on the development machine; the smoke rows keep their
+2026-11-25 result because the smoke harness itself did not change. The same checks run
+on `windows-latest` via `scripts/ci.ps1`; run the script locally before pushing:
 
 | Check                    | Command                                                                  | Result                    |
 | ------------------------ | ------------------------------------------------------------------------ | ------------------------- |
 | Formatting               | `cargo fmt --all --check`                                                | pass                      |
-| Interface                | `cargo test -p rust-app-ui`                                              | 225 passed, 1 ignored     |
-| Backend                  | `cargo test -p rust-app`                                                 | 146 passed                |
-| Contracts                | `cargo test -p rust-app-contracts`                                       | 9 passed                  |
+| Interface                | `cargo test -p rust-app-ui`                                              | 312 passed, 1 ignored     |
+| Backend                  | `cargo test -p rust-app`                                                 | 331 passed                |
+| Contracts                | `cargo test -p rust-app-contracts`                                       | 11 passed                 |
 | Lints                    | `cargo clippy --workspace --all-targets`                                 | pass, no warnings         |
 | Wasm build               | `cargo check -p rust-app-ui --target wasm32-unknown-unknown --features web` | pass                   |
 | Wasm tests build         | `cargo build --tests --test wasm_smoke --target wasm32-unknown-unknown --features web` | pass |
@@ -250,9 +251,11 @@ DOM mounting and event delegation. The exact wasm build step
 
 - **Wasm smoke:** pass. `wasm-pack` 0.15.1 fetched chromedriver
   158.0.8127.88 and Chrome 158.0.8127.37 ran the test in 0.05 s. The original
-  blocker was `wasm-pack` itself missing, not the driver.
+  blocker was `wasm-pack` itself missing, not the driver. `scripts/ci.ps1` builds the
+  test binary; the headless run still needs Chrome and chromedriver, so it stays local.
 - **Desktop e2e:** blocked by `tauri-driver` and `msedgedriver` missing. The
-  test is `#[ignore]` and never installs the MSI. It expects
+  test is `#[ignore]` and never installs the MSI. `scripts/ci.ps1` only compiles it;
+  running it still needs both drivers. It expects
   `target/release/rust-app.exe` (override with `RUST_APP_E2E_BINARY`) and an
   app profile that already completed onboarding; otherwise the app opens on
   onboarding and no sidebar exists.
@@ -264,6 +267,11 @@ DOM mounting and event delegation. The exact wasm build step
   the Windows known folders. Never run it against the daily profile.
 
 ### 11.2 Manual layer
+
+The submission write path has its own gate: every manual row in
+[SUBMISSION.md](SUBMISSION.md) must pass with server-side Moodle evidence on a clean
+build. It is the release gate for the only upstream write; the automated-only row cites
+`src-tauri/tests/submission_flow.rs`.
 
 | #  | Check                       | Pass criteria                                                                                                   | Status |
 | -- | --------------------------- | --------------------------------------------------------------------------------------------------------------- | ------ |
@@ -284,4 +292,5 @@ DOM mounting and event delegation. The exact wasm build step
 | 15 | Tab order and focus         | Tab walks sidebar, header, content and the Settings form in visual order, the focus ring is visible, there is no trap, and Enter/Space activate the focused control. | [ ] |
 | 16 | DPI 125% and 150%           | Text is not clipped, the sidebar keeps full height, there is no horizontal scroll and dialogs stay on screen at both settings. | [ ] |
 | 17 | Session-expiry banner       | With an expired source the banner names Moodle, Ellucian or Banner, "Reconnect" reopens the login, and cached data stays usable. | [ ] |
+| 18 | Submission write path       | All manual rows in [SUBMISSION.md](SUBMISSION.md) pass with evidence on a clean build; automated-only rows cite `submission_flow.rs`. | [ ] |
 

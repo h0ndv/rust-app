@@ -11,8 +11,9 @@ use crate::auth::{SessionManager, Source};
 use crate::error::AppError;
 use crate::http::HttpClient;
 use crate::moodle::assign::{
-    CommentTarget, DraftFile, FormTarget, MoodleComment, SubmissionClient, UploadOutcome,
-    UploadTarget, parse_comments_json, parse_draft_files, parse_upload_outcome, upload_text_fields,
+    CommentTarget, DraftFile, FormTarget, MoodleComment, SubmissionClient, SubmissionForm,
+    UploadOutcome, UploadTarget, parse_comments_json, parse_draft_files, parse_upload_outcome,
+    upload_repository_fields, upload_repository_id, upload_text_fields,
 };
 use crate::moodle::models::{
     MoodleAnnouncement, MoodleAssignment, MoodleCourse, MoodleCourseContent, MoodleEvent,
@@ -32,6 +33,7 @@ const UPLOAD_TIMEOUT: Duration = Duration::from_secs(300);
 
 const DRAFT_FILES_URL: &str = "/repository/draftfiles_ajax.php";
 const REPOSITORY_UPLOAD_URL: &str = "/repository/repository_ajax.php?action=upload";
+const REPOSITORY_LIST_URL: &str = "/repository/repository_ajax.php?action=list";
 const COMMENT_URL: &str = "/comment/comment_ajax.php";
 
 /// Moodle client. The sync reads through it; the only writes are the
@@ -317,6 +319,22 @@ impl MoodleClient {
             .await
     }
 
+    async fn fetch_upload_repository(&self, form: &SubmissionForm) -> Result<String, AppError> {
+        let fields = upload_repository_fields(form);
+        let cookies = self.cookies().await?;
+        let response = self
+            .http
+            .post_form_ajax(
+                &format!("{BASE_URL}{REPOSITORY_LIST_URL}"),
+                &cookies,
+                &fields,
+            )
+            .await?;
+        ensure_session(&response)?;
+        let text = crate::http::read_text(response).await?;
+        upload_repository_id(&text)
+    }
+
     async fn upload_draft_file(
         &self,
         target: &UploadTarget,
@@ -571,6 +589,10 @@ impl SubmissionClient for MoodleClient {
 
     async fn fetch_confirm(&self, cmid: i64) -> Result<String, AppError> {
         MoodleClient::fetch_confirm(self, cmid).await
+    }
+
+    async fn fetch_upload_repository(&self, form: &SubmissionForm) -> Result<String, AppError> {
+        MoodleClient::fetch_upload_repository(self, form).await
     }
 
     async fn upload_draft_file(

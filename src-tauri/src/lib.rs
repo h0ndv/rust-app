@@ -183,6 +183,7 @@ pub fn run() {
             commands::upload_submission_file,
             commands::delete_submission_file,
             commands::pick_submission_files,
+            commands::pick_submission_files_agent,
             commands::submit_assignment,
             commands::cancel_submission,
             commands::add_submission_comment

@@ -537,6 +537,16 @@ fn picked_file(path: PathBuf) -> Option<PickedFileDto> {
     })
 }
 
+fn agent_picked_files(paths: Vec<String>) -> (Vec<PickedFileDto>, usize) {
+    let total = paths.len();
+    let files = paths
+        .into_iter()
+        .filter_map(|path| picked_file(PathBuf::from(path)))
+        .collect::<Vec<_>>();
+    let skipped = total.saturating_sub(files.len());
+    (files, skipped)
+}
+
 #[tauri::command]
 pub async fn pick_submission_files(
     app: AppHandle,
@@ -587,6 +597,35 @@ pub async fn pick_submission_files(
         .filter_map(picked_file)
         .collect();
     let skipped = total.saturating_sub(files.len());
+    let picked_paths: Vec<PathBuf> = files.iter().map(|file| PathBuf::from(&file.path)).collect();
+    if !submissions.remember_picked(&session_id, picked_paths) {
+        return Ok(PickResultDto {
+            code: Some("session_expired".to_string()),
+            message: Some("the submission session expired; open the assignment again".to_string()),
+            files: Vec::new(),
+            skipped: 0,
+        });
+    }
+
+    Ok(PickResultDto {
+        files,
+        skipped,
+        ..Default::default()
+    })
+}
+
+/// Debug-only: release builds refuse it.
+#[tauri::command]
+pub async fn pick_submission_files_agent(
+    submissions: State<'_, Arc<SubmissionService>>,
+    session_id: String,
+    paths: Vec<String>,
+) -> Cmd<PickResultDto> {
+    if !cfg!(debug_assertions) {
+        return Err(AppError::Forbidden);
+    }
+
+    let (files, skipped) = agent_picked_files(paths);
     let picked_paths: Vec<PathBuf> = files.iter().map(|file| PathBuf::from(&file.path)).collect();
     if !submissions.remember_picked(&session_id, picked_paths) {
         return Ok(PickResultDto {
