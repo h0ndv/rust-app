@@ -427,7 +427,7 @@ interface types. Only `upload_submission_file`, `delete_submission_file`,
 | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Session    | `connect(source?)`, `session_state`, `refresh_session`                                                                                                |
 | Sync       | `start_sync`, `cancel_sync`, `sync_status`                                                                                                            |
-| Reads      | `get_dashboard`, `has_local_data`, `list_courses`, `get_course`, `list_tasks`, `list_resources`, `list_grades`, `get_schedule`, `list_news`, `list_sync_runs`, `list_archive`, `search`, `recent_searches` |
+| Reads      | `get_dashboard`, `has_local_data`, `list_courses`, `get_course`, `list_tasks`, `list_resources`, `list_grades`, `get_schedule`, `list_news`, `list_sync_runs`, `list_source_status`, `list_archive`, `search`, `recent_searches` |
 | Submission | `get_task_detail`, `begin_submission`, `upload_submission_file`, `delete_submission_file`, `pick_submission_files`, `submit_assignment`, `cancel_submission`, `add_submission_comment` |
 | Settings   | `get_settings`, `save_settings`, `set_language`, `set_window_theme`                                                                                   |
 | Downloads  | `download_file`, `open_downloaded`, `open_downloads_folder`                                                                                          |

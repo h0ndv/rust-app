@@ -160,6 +160,7 @@ pub fn run() {
             commands::recent_searches,
             commands::get_settings,
             commands::list_sync_runs,
+            commands::list_source_status,
             commands::list_archive,
             commands::save_settings,
             commands::set_language,

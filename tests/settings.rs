@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use async_trait::async_trait;
 use common::FakeTransport;
-use contracts::{SessionState, SettingsDto, SyncRunDto};
+use contracts::{SessionState, SettingsDto, SourceStatusDto, SyncRunDto};
 use dioxus::core::NoOpMutations;
 use dioxus::prelude::*;
 use rust_app_ui::api::Api;
@@ -52,6 +52,8 @@ fn ViewHarness(
     #[props(default)] status: Option<SettingsStatus>,
     #[props(default)] runs: Vec<SyncRunDto>,
     #[props(default)] runs_error: Option<rust_app_ui::error::ErrorKind>,
+    #[props(default)] sources: Vec<SourceStatusDto>,
+    #[props(default)] sources_error: Option<rust_app_ui::error::ErrorKind>,
 ) -> Element {
     rsx! {
         SettingsView {
@@ -59,6 +61,8 @@ fn ViewHarness(
             status,
             runs,
             runs_error,
+            sources,
+            sources_error,
             on_change: |_| {},
             on_save: |_| {},
             on_export: |_| {},
@@ -235,6 +239,46 @@ fn the_view_lists_the_recent_syncs_and_their_errors() {
     assert!(html.contains("12 requests"), "html was {html}");
     assert!(html.contains("1 error"), "html was {html}");
     assert!(html.contains("banner: no session"), "html was {html}");
+}
+
+#[test]
+fn the_view_lists_the_source_health() {
+    let sources = vec![
+        SourceStatusDto {
+            source: contracts::Source::Moodle,
+            state: "ok".into(),
+            last_checked_at: Some("2026-12-03T10:00:00Z".into()),
+            last_error: None,
+        },
+        SourceStatusDto {
+            source: contracts::Source::Banner,
+            state: "failed".into(),
+            last_checked_at: Some("2026-12-03T10:00:00Z".into()),
+            last_error: Some("no session".into()),
+        },
+    ];
+
+    let html = common::with_locale(Language::En, || {
+        dioxus_ssr::render_element(rsx! {
+            ViewHarness { form: form(), sources }
+        })
+    });
+
+    assert!(html.contains("Source health"), "html was {html}");
+    assert!(html.contains("Moodle"), "html was {html}");
+    assert!(html.contains("Connected"), "html was {html}");
+    assert!(html.contains("No session"), "html was {html}");
+    assert!(html.contains("no session"), "html was {html}");
+}
+
+#[test]
+fn the_view_asks_for_a_sync_when_no_source_has_been_checked() {
+    let html = common::with_locale(Language::En, || render_view(form(), None));
+
+    assert!(
+        html.contains("Run a sync to check the three sources."),
+        "html was {html}"
+    );
 }
 
 #[test]
@@ -465,6 +509,15 @@ fn the_screen_lists_the_fetched_sync_runs() {
                 "errors": ["banner: no session"]
             }]),
         ),
+        (
+            "list_source_status",
+            json!([{
+                "source": "moodle",
+                "state": "ok",
+                "last_checked_at": "2026-12-03T10:00:00Z",
+                "last_error": null
+            }]),
+        ),
     ]));
     let html = common::with_locale(Language::En, || {
         let mut vdom = VirtualDom::new_with_props(
@@ -482,6 +535,15 @@ fn the_screen_lists_the_fetched_sync_runs() {
     assert!(html.contains("Partial sync"), "html was {html}");
     assert!(html.contains("12 requests"), "html was {html}");
     assert!(html.contains("banner: no session"), "html was {html}");
+    assert!(html.contains("Source health"), "html was {html}");
+    assert!(html.contains("Connected"), "html was {html}");
+    assert!(
+        transport
+            .commands()
+            .contains(&"list_source_status".to_string()),
+        "calls were {:?}",
+        transport.commands()
+    );
 }
 
 #[test]

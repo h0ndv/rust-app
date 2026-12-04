@@ -874,6 +874,49 @@ pub async fn list_sync_runs(
     load_sync_runs(&state.pool, limit.unwrap_or(10)).await
 }
 
+/// Last stored health per source, in the connection order. A row with an
+/// unknown source is skipped instead of failing the whole screen.
+pub async fn load_source_status(pool: &sqlx::SqlitePool) -> Cmd<Vec<contracts::SourceStatusDto>> {
+    let rows: Vec<crate::db::models::SourceStatus> =
+        sqlx::query_as("SELECT source, state, last_checked_at, last_error FROM source_status")
+            .fetch_all(pool)
+            .await
+            .map_err(fail)?;
+
+    let mut rows: Vec<contracts::SourceStatusDto> = rows
+        .into_iter()
+        .filter_map(|row| {
+            let source = match row.source.as_str() {
+                "moodle" => contracts::Source::Moodle,
+                "ellucian" => contracts::Source::Ellucian,
+                "banner" => contracts::Source::Banner,
+                _ => return None,
+            };
+            Some(contracts::SourceStatusDto {
+                source,
+                state: row.state,
+                last_checked_at: row.last_checked_at,
+                last_error: row.last_error,
+            })
+        })
+        .collect();
+
+    rows.sort_by_key(|row| match row.source {
+        contracts::Source::Moodle => 0,
+        contracts::Source::Ellucian => 1,
+        contracts::Source::Banner => 2,
+    });
+
+    Ok(rows)
+}
+
+#[tauri::command]
+pub async fn list_source_status(
+    state: State<'_, AppState>,
+) -> Cmd<Vec<contracts::SourceStatusDto>> {
+    load_source_status(&state.pool).await
+}
+
 /// Everything the sources stopped publishing, newest first. The rows stay
 /// until the retention window purges them.
 pub async fn load_archive(pool: &sqlx::SqlitePool) -> Cmd<Vec<contracts::ArchiveEntryDto>> {
@@ -1403,5 +1446,48 @@ mod tests {
         assert_eq!(rows[0].course, "Mineria");
         assert_eq!(rows[0].url.as_deref(), Some("https://x/g"));
         assert_eq!(rows[1].kind, "task");
+    }
+
+    #[tokio::test]
+    async fn source_status_comes_back_in_source_order() {
+        let pool = crate::db::connect(std::path::Path::new(":memory:"))
+            .await
+            .unwrap();
+        crate::db::migrate(&pool).await.unwrap();
+
+        for (source, state, error) in [
+            ("banner", "failed", Some("no session")),
+            ("moodle", "ok", None),
+            ("ellucian", "failed", None),
+        ] {
+            sqlx::query(
+                "INSERT INTO source_status (source, state, last_checked_at, last_error)
+                 VALUES (?, ?, ?, ?)",
+            )
+            .bind(source)
+            .bind(state)
+            .bind("2026-12-03T10:00:00Z")
+            .bind(error)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+
+        let rows = load_source_status(&pool).await.unwrap();
+
+        assert_eq!(
+            rows.iter().map(|row| row.source).collect::<Vec<_>>(),
+            vec![
+                contracts::Source::Moodle,
+                contracts::Source::Ellucian,
+                contracts::Source::Banner
+            ]
+        );
+        assert_eq!(rows[2].state, "failed");
+        assert_eq!(rows[2].last_error.as_deref(), Some("no session"));
+        assert_eq!(
+            rows[0].last_checked_at.as_deref(),
+            Some("2026-12-03T10:00:00Z")
+        );
     }
 }

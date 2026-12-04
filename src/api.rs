@@ -4,8 +4,9 @@ use std::rc::Rc;
 use contracts::{
     ArchiveEntryDto, CourseDetailDto, CourseGroupDto, DashboardDto, DeleteResultDto, GradesDto,
     NewsItemDto, NewsKind, PickResultDto, RecoveryNoticeDto, ResourceDto, ResourceFilter,
-    ScheduleEventDto, SearchResultsDto, SessionState, SettingsDto, Source, StartResultDto,
-    SubmitOutcome, SyncRunDto, SyncStatus, TaskDetailDto, TaskDto, TaskFilter, UploadResultDto,
+    ScheduleEventDto, SearchResultsDto, SessionState, SettingsDto, Source, SourceStatusDto,
+    StartResultDto, SubmitOutcome, SyncRunDto, SyncStatus, TaskDetailDto, TaskDto, TaskFilter,
+    UploadResultDto,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -214,6 +215,12 @@ impl Api {
 
     pub fn list_sync_runs(&self) -> impl Future<Output = Result<Vec<SyncRunDto>, UiError>> {
         self.call("list_sync_runs", json!({ "limit": 10 }))
+    }
+
+    pub fn list_source_status(
+        &self,
+    ) -> impl Future<Output = Result<Vec<SourceStatusDto>, UiError>> {
+        self.call("list_source_status", json!({}))
     }
 
     pub fn list_archive(&self) -> impl Future<Output = Result<Vec<ArchiveEntryDto>, UiError>> {

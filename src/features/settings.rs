@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 
-use contracts::{SettingsDto, SyncRunDto};
+use contracts::{SettingsDto, SourceStatusDto, SyncRunDto};
 use dioxus::prelude::*;
 
 use crate::api::Api;
@@ -8,6 +8,7 @@ use crate::components::primitives::{
     Button, ButtonSize, ButtonVariant, Checkbox, InputKind, Select, SelectOption, TextInput,
 };
 use crate::components::{ErrorNote, LanguageSelect, Loading, Screen, Toast, ToastKind, ToastSink};
+use crate::domain::source_label;
 use crate::error::ErrorKind;
 use crate::format::format_stamp;
 use crate::i18n::{Language, resolve_language, t, tn};
@@ -216,12 +217,22 @@ fn sync_status_key(status: &str) -> &'static str {
     }
 }
 
+fn source_state_key(state: &str) -> Option<&'static str> {
+    match state {
+        "ok" => Some("settings.sourceOk"),
+        "failed" => Some("settings.sourceFailed"),
+        _ => None,
+    }
+}
+
 #[component]
 pub fn SettingsView(
     form: SettingsForm,
     #[props(default)] status: Option<SettingsStatus>,
     #[props(default)] runs: Vec<SyncRunDto>,
     #[props(default)] runs_error: Option<ErrorKind>,
+    #[props(default)] sources: Vec<SourceStatusDto>,
+    #[props(default)] sources_error: Option<ErrorKind>,
     on_change: EventHandler<SettingsForm>,
     on_save: EventHandler<()>,
     on_export: EventHandler<()>,
@@ -374,6 +385,42 @@ pub fn SettingsView(
             }
 
             section { class: "mt-4 flex flex-col gap-2 rounded-lg border border-border p-4",
+                h3 { class: "text-sm font-semibold", "{t(\"settings.sourcesTitle\")}" }
+                p { class: "text-xs text-muted-foreground", "{t(\"settings.sourcesBody\")}" }
+                if let Some(kind) = sources_error {
+                    ErrorNote { kind }
+                } else if sources.is_empty() {
+                    p { class: "text-xs text-muted-foreground", "{t(\"settings.sourcesEmpty\")}" }
+                } else {
+                    ul { class: "flex flex-col divide-y divide-border text-sm",
+                        for status in sources {
+                            li { key: "{status.source:?}", class: "flex flex-col gap-1 py-2",
+                                div { class: "flex items-center justify-between gap-2",
+                                    span { class: "font-medium", "{source_label(status.source)}" }
+                                    span { class: "text-xs font-medium",
+                                        if let Some(key) = source_state_key(&status.state) {
+                                            "{t(key)}"
+                                        } else {
+                                            "{status.state}"
+                                        }
+                                    }
+                                }
+                                if let Some(stamp) = status.last_checked_at {
+                                    span { class: "text-xs text-muted-foreground",
+                                        {t("settings.sourceChecked")
+                                            .replace("%{stamp}", &format_stamp(&stamp, language))}
+                                    }
+                                }
+                                if let Some(error) = status.last_error {
+                                    span { class: "text-xs text-muted-foreground", "{error}" }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            section { class: "mt-4 flex flex-col gap-2 rounded-lg border border-border p-4",
                 h3 { class: "text-sm font-semibold", "{t(\"settings.syncRunsTitle\")}" }
                 if let Some(kind) = runs_error {
                     ErrorNote { kind }
@@ -475,6 +522,14 @@ pub fn SettingsScreen() -> Element {
         let _ = data_version();
         let api = runs_api.clone();
         async move { api.list_sync_runs().await }
+    });
+
+    let sources_api = app.api.clone();
+    let sources_version = app.data_version;
+    let sources = use_resource(move || {
+        let _ = sources_version();
+        let api = sources_api.clone();
+        async move { api.list_source_status().await }
     });
 
     let on_change = move |next: SettingsForm| form.set(Some(next));
@@ -611,6 +666,12 @@ pub fn SettingsScreen() -> Element {
         None => (Vec::new(), None),
     };
 
+    let (source_rows, sources_error) = match sources.cloned() {
+        Some(Ok(rows)) => (rows, None),
+        Some(Err(error)) => (Vec::new(), Some(error.kind)),
+        None => (Vec::new(), None),
+    };
+
     let current = form();
     let subtitle = current.as_ref().map(|_| t("settings.subtitle"));
 
@@ -621,6 +682,8 @@ pub fn SettingsScreen() -> Element {
                 status: status(),
                 runs: run_rows,
                 runs_error,
+                sources: source_rows,
+                sources_error,
                 on_change,
                 on_save,
                 on_export,

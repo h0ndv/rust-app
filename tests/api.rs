@@ -161,6 +161,7 @@ async fn every_command_is_sent_with_its_expected_name_and_arguments() {
         .send_notification("Lab due", "Lab 1 is due tomorrow")
         .await;
     let _ = api.list_sync_runs().await;
+    let _ = api.list_source_status().await;
     let _ = api.list_archive().await;
     let _ = api.reset_onboarding().await;
 
@@ -217,6 +218,7 @@ async fn every_command_is_sent_with_its_expected_name_and_arguments() {
             json!({ "title": "Lab due", "body": "Lab 1 is due tomorrow" }),
         ),
         ("list_sync_runs".into(), json!({ "limit": 10 })),
+        ("list_source_status".into(), json!({})),
         ("list_archive".into(), json!({})),
         ("reset_onboarding".into(), json!({})),
     ];

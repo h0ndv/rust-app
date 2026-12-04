@@ -131,3 +131,24 @@ fn course_detail_without_optional_lists_reads_as_empty() {
     assert!(detail.topics.is_empty());
     assert!(detail.totals.is_empty());
 }
+
+#[test]
+fn source_status_keeps_the_source_and_the_last_error() {
+    let value = serde_json::to_value(SourceStatusDto {
+        source: Source::Banner,
+        state: "failed".into(),
+        last_checked_at: Some("2026-12-03T10:00:00Z".into()),
+        last_error: Some("no session".into()),
+    })
+    .unwrap();
+
+    assert_eq!(
+        value,
+        serde_json::json!({
+            "source": "banner",
+            "state": "failed",
+            "last_checked_at": "2026-12-03T10:00:00Z",
+            "last_error": "no session"
+        })
+    );
+}

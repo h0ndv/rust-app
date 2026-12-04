@@ -1231,4 +1231,26 @@ mod tests {
         assert!(form.is_some());
         assert!(view.can_edit);
     }
+
+    #[test]
+    fn agent_picked_files_skip_directories_and_missing_paths() {
+        let folder = std::env::temp_dir().join("rust-app-agent-pick-test");
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("agent_upload.txt");
+        std::fs::write(&file, b"test").unwrap();
+
+        let (files, skipped) = agent_picked_files(vec![
+            file.to_string_lossy().to_string(),
+            folder.to_string_lossy().to_string(),
+            folder.join("missing.txt").to_string_lossy().to_string(),
+        ]);
+
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].name, "agent_upload.txt");
+        assert_eq!(files[0].size, 4);
+        assert_eq!(skipped, 2);
+
+        let _ = std::fs::remove_dir_all(&folder);
+    }
 }

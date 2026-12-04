@@ -561,6 +561,18 @@ _version: 2
   es: 'Calendario guardado en %{path}'
 'settings.calendarFailed':
   es: 'No se pudo escribir el calendario.'
+'settings.sourcesTitle':
+  es: 'Estado de las fuentes'
+'settings.sourcesBody':
+  es: 'Se comprueba al inicio de cada sincronización.'
+'settings.sourcesEmpty':
+  es: 'Ejecuta una sincronización para comprobar las tres fuentes.'
+'settings.sourceOk':
+  es: 'Conectada'
+'settings.sourceFailed':
+  es: 'Sin sesión'
+'settings.sourceChecked':
+  es: 'Comprobada %{stamp}'
 'settings.syncRunsTitle':
   es: 'Sincronizaciones recientes'
 'settings.syncRunsEmpty':

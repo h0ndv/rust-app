@@ -443,6 +443,16 @@ pub struct SyncRunDto {
     pub errors: Vec<String>,
 }
 
+/// The stored result of the last health check of one source. `state` is
+/// `ok` or `failed`; `last_error` carries the technical reason.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SourceStatusDto {
+    pub source: Source,
+    pub state: String,
+    pub last_checked_at: Option<String>,
+    pub last_error: Option<String>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ArchiveEntryDto {
     pub id: String,
