@@ -1,6 +1,7 @@
 use contracts::{
-    DeleteResultDto, PickResultDto, StartResultDto, SubmissionDto, SubmissionFileDto,
-    SubmissionFormDto, SubmissionState, SubmitOutcome, SubmitState, TaskDetailDto, UploadResultDto,
+    DeleteResultDto, PickResultDto, StartResultDto, SubmissionDraftDto, SubmissionDto,
+    SubmissionFileDto, SubmissionFormDto, SubmissionState, SubmitOutcome, SubmitState,
+    TaskDetailDto, UploadResultDto,
 };
 use dioxus::prelude::*;
 
@@ -14,7 +15,7 @@ use crate::error::ErrorKind;
 use crate::format::{format_date_local, format_grade, format_size, format_stamp};
 use crate::i18n::{Language, resolve_language, t, tn};
 use crate::open::open_in_app;
-use crate::state::{spawn_future, use_app};
+use crate::state::{sleep_ms, spawn_future, use_app};
 
 fn active_language() -> Language {
     resolve_language(&rust_i18n::locale())
@@ -119,6 +120,8 @@ pub struct EditorState {
     pub form: Option<SubmissionFormDto>,
     pub files: Vec<SubmissionFileDto>,
     pub text: String,
+    /// Moodle's text when this one was started; see [`Self::text_conflict`].
+    pub base_text: Option<String>,
     pub comment: String,
     pub statement: bool,
     pub outcome: Option<SubmitOutcome>,
@@ -129,18 +132,63 @@ pub struct EditorState {
 }
 
 impl EditorState {
-    /// Seeds the editor from the freshly opened form: the draft starts from
-    /// what the backend already has.
-    pub fn begin(&mut self, form: SubmissionFormDto) {
+    /// Seeds the editor from the freshly opened form. A local draft wins over
+    /// the server text: it is what the student was writing when the app closed.
+    pub fn begin(&mut self, form: SubmissionFormDto, draft: Option<SubmissionDraftDto>) {
         self.files = form.existing_files.clone();
         self.text = form.online_text.clone();
-        self.comment.clear();
-        self.statement = false;
+        self.base_text = Some(form.online_text.clone());
+        match draft {
+            Some(draft) => {
+                if form.has_online_text && draft.text_changed() {
+                    self.text = draft.online_text;
+                    self.base_text = draft.base_text;
+                }
+                self.comment = draft.comment;
+                self.statement = draft.statement_accepted;
+            }
+            None => {
+                self.comment.clear();
+                self.statement = false;
+            }
+        }
         self.outcome = None;
         self.comment_pending = false;
         self.comment_failed = false;
         self.form = Some(form);
         self.mode = DetailMode::Edit;
+    }
+
+    /// What the editor would lose on a restart. Text equal to Moodle's counts
+    /// as untouched, so it never hides a newer version written on the web.
+    pub fn local_draft(&self) -> SubmissionDraftDto {
+        let base_text = match self.form.as_ref() {
+            Some(form) if form.online_text == self.text => Some(form.online_text.clone()),
+            _ => self.base_text.clone(),
+        };
+        SubmissionDraftDto {
+            online_text: self.text.clone(),
+            base_text,
+            comment: self.comment.clone(),
+            statement_accepted: self.statement,
+        }
+    }
+
+    /// The restored text was started from a version Moodle no longer has, so
+    /// submitting it would replace a newer one.
+    pub fn text_conflict(&self) -> bool {
+        self.form.as_ref().is_some_and(|form| {
+            form.has_online_text
+                && self.text != form.online_text
+                && self.base_text.as_ref() != Some(&form.online_text)
+        })
+    }
+
+    pub fn use_moodle_text(&mut self) {
+        if let Some(form) = self.form.as_ref() {
+            self.text = form.online_text.clone();
+            self.base_text = Some(form.online_text.clone());
+        }
     }
 
     /// A retry after a failed or unconfirmed submission: the new session
@@ -152,7 +200,7 @@ impl EditorState {
     pub fn retry(&mut self, form: SubmissionFormDto) {
         let text = std::mem::take(&mut self.text);
         let comment = std::mem::take(&mut self.comment);
-        self.begin(form);
+        self.begin(form, None);
         if self.form.as_ref().is_some_and(|form| form.has_online_text) {
             self.text = text;
         }
@@ -213,6 +261,7 @@ impl EditorState {
         self.form = None;
         self.files.clear();
         self.text.clear();
+        self.base_text = None;
         self.statement = false;
         self.comment_pending = false;
         self.comment_failed = false;
@@ -428,6 +477,10 @@ pub fn TaskDetailView(
     /// The comment did not post; the result offers the comment retry.
     #[props(default)]
     comment_failed: bool,
+    /// The text belongs to a local draft older than Moodle's version.
+    #[props(default)]
+    text_conflict: bool,
+    #[props(default)] on_use_moodle_text: Option<EventHandler<()>>,
     #[props(default)] on_upload: Option<EventHandler<()>>,
     #[props(default)] on_delete: Option<EventHandler<String>>,
     #[props(default)] on_review: Option<EventHandler<()>>,
@@ -684,6 +737,24 @@ pub fn TaskDetailView(
                                             span {
                                                 "{rust_i18n::t!(\"taskDetail.acceptedTypes\", types = form.accepted_types.join(\", \"))}"
                                             }
+                                        }
+                                    }
+                                }
+                            }
+                            if text_conflict {
+                                Alert { variant: AlertVariant::Warning,
+                                    p { "{t(\"taskDetail.textConflict\")}" }
+                                    div { class: "flex flex-wrap gap-2",
+                                        Button {
+                                            size: ButtonSize::Sm,
+                                            variant: ButtonVariant::Outline,
+                                            disabled: busy,
+                                            onclick: move |_| {
+                                                if let Some(handler) = on_use_moodle_text {
+                                                    handler.call(());
+                                                }
+                                            },
+                                            "{t(\"taskDetail.useMoodleText\")}"
                                         }
                                     }
                                 }
@@ -1017,6 +1088,11 @@ async fn refresh_detail(api: &Api, activity_id: &str) -> Option<TaskDetailDto> {
     api.get_task_detail(activity_id).await.ok()
 }
 
+/// A draft that cannot be saved never interrupts the editor.
+async fn save_draft(api: &Api, activity_id: &str, draft: &SubmissionDraftDto) {
+    let _ = api.save_submission_draft(activity_id, draft).await;
+}
+
 #[component]
 pub fn TaskDetailScreen(id: String) -> Element {
     let app = use_app();
@@ -1043,6 +1119,39 @@ pub fn TaskDetailScreen(id: String) -> Element {
         busy.set(false);
         snapshot.set(None);
     }));
+
+    // The editor survives a restart: each change debounces into SQLite, and
+    // leaving the editor cancels whatever was still pending. The review still
+    // belongs to the editor, so the last keystrokes are not dropped there.
+    let draft_generation = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(0u32)));
+    use_effect({
+        let api = api.clone();
+        let activity_id = id.clone();
+        let generation = std::rc::Rc::clone(&draft_generation);
+        move || {
+            let draft = {
+                let editor = editor.read();
+                let editing = matches!(editor.mode, DetailMode::Edit | DetailMode::Review);
+                if !editing || editor.form.is_none() {
+                    generation.set(generation.get() + 1);
+                    return;
+                }
+                editor.local_draft()
+            };
+            let next = generation.get() + 1;
+            generation.set(next);
+            let api = api.clone();
+            let activity_id = activity_id.clone();
+            let generation = std::rc::Rc::clone(&generation);
+            spawn_future(async move {
+                sleep_ms(400).await;
+                if generation.get() != next {
+                    return;
+                }
+                save_draft(&api, &activity_id, &draft).await;
+            });
+        }
+    });
 
     let state = detail.cloned();
     let current = snapshot().or_else(|| match &state {
@@ -1080,9 +1189,11 @@ pub fn TaskDetailScreen(id: String) -> Element {
                 busy.set(false);
                 match result {
                     Ok(start) => {
-                        let StartResultDto { code, form, .. } = start;
+                        let StartResultDto {
+                            code, form, draft, ..
+                        } = start;
                         match form {
-                            Some(form) => editor.write().begin(form),
+                            Some(form) => editor.write().begin(form, draft),
                             None => {
                                 let code = code.as_deref();
                                 toasts.push(Toast::new(
@@ -1286,11 +1397,15 @@ pub fn TaskDetailScreen(id: String) -> Element {
             };
             let text = editor.peek().text.clone();
             let statement = editor.peek().statement;
+            let draft = editor.peek().local_draft();
             editor.write().submitting();
             let api = api.clone();
             let toasts = toasts.clone();
             let activity_id = activity_id.clone();
             spawn_future(async move {
+                // Submitting cancels the pending autosave, and the backend
+                // keeps the comment from this row until it is posted.
+                save_draft(&api, &activity_id, &draft).await;
                 match api
                     .submit_assignment(&form.session_id, &text, statement)
                     .await
@@ -1460,15 +1575,18 @@ pub fn TaskDetailScreen(id: String) -> Element {
     };
 
     let on_text = move |value: String| editor.write().text = value;
+    let on_use_moodle_text = move |_: ()| editor.write().use_moodle_text();
     let on_comment_change = move |value: String| editor.write().comment = value;
     let on_statement = move |checked: bool| editor.write().statement = checked;
 
     let body = if let Some(detail) = current {
+        let text_conflict = editor.read().text_conflict();
         let EditorState {
             mode,
             form,
             files,
             text,
+            base_text: _,
             comment,
             statement,
             outcome,
@@ -1489,6 +1607,8 @@ pub fn TaskDetailScreen(id: String) -> Element {
                 busy: busy(),
                 comment_pending,
                 comment_failed,
+                text_conflict,
+                on_use_moodle_text,
                 on_begin,
                 on_open,
                 on_back: move |_| navigator.go_back(),

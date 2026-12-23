@@ -355,6 +355,10 @@ _version: 2
   en: 'Add files'
 'taskDetail.removeFile':
   en: 'Remove'
+'taskDetail.textConflict':
+  en: 'This text changed in Moodle after you wrote this draft. You are seeing your draft; submitting it replaces the Moodle version.'
+'taskDetail.useMoodleText':
+  en: 'Use the Moodle text'
 'taskDetail.onlineText':
   en: 'Online text'
 'taskDetail.comment':

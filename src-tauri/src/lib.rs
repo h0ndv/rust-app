@@ -180,6 +180,7 @@ pub fn run() {
             commands::clear_data,
             commands::get_task_detail,
             commands::begin_submission,
+            commands::save_submission_draft,
             commands::upload_submission_file,
             commands::delete_submission_file,
             commands::pick_submission_files,

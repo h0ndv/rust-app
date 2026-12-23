@@ -38,9 +38,9 @@ Stop `tauri dev` before running `cargo test`: both write to the same target dire
 | `dx build --release`                                           | Optimised WebAssembly bundle                 |
 | `dx bundle --release`                                          | Bundle copied to `dist/public`               |
 | `cargo tauri build`                                            | Installers under `target/release/bundle`     |
-| `cargo test -p rust-app-ui`                                   | 312 interface tests                          |
-| `cd src-tauri; cargo test`                                    | 331 backend tests                            |
-| `cargo test -p rust-app-contracts`                            | 10 wire-format tests                         |
+| `cargo test -p rust-app-ui`                                   | 320 interface tests                          |
+| `cd src-tauri; cargo test`                                    | 340 backend tests                            |
+| `cargo test -p rust-app-contracts`                            | 11 wire-format tests                         |
 | `cargo test -p rust-app-ui --test e2e -- --ignored`           | Windows WebDriver smoke (needs tooling)      |
 | `wasm-pack test --headless --chrome --test wasm_smoke --features web` | Browser smoke for the Dioxus runtime |
 | `cargo fmt --all --check`                                      | Rust formatting, the workspace               |
@@ -87,7 +87,7 @@ All green. A failing test you did not cause still gets reported by name.
   `TauriTransport` only compiles for `wasm32`.
 - `crates/contracts/tests/wire.rs` pins the JSON shape shared by both sides.
 
-Current totals: 312 interface tests, 331 backend tests and 11 contract tests.
+Current totals: 320 interface tests, 340 backend tests and 11 contract tests.
 
 Fixtures are real pages from the account, so they are committed **scrubbed**:
 `src-tauri/tests/fixtures_privacy.rs` fails when a capture keeps a `sesskey`, an internal
@@ -222,8 +222,8 @@ on `windows-latest` via `scripts/ci.ps1`; run the script locally before pushing:
 | Check                    | Command                                                                  | Result                    |
 | ------------------------ | ------------------------------------------------------------------------ | ------------------------- |
 | Formatting               | `cargo fmt --all --check`                                                | pass                      |
-| Interface                | `cargo test -p rust-app-ui`                                              | 312 passed, 1 ignored     |
-| Backend                  | `cargo test -p rust-app`                                                 | 331 passed                |
+| Interface                | `cargo test -p rust-app-ui`                                              | 320 passed, 1 ignored     |
+| Backend                  | `cargo test -p rust-app`                                                 | 340 passed                |
 | Contracts                | `cargo test -p rust-app-contracts`                                       | 11 passed                 |
 | Lints                    | `cargo clippy --workspace --all-targets`                                 | pass, no warnings         |
 | Wasm build               | `cargo check -p rust-app-ui --target wasm32-unknown-unknown --features web` | pass                   |

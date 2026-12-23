@@ -1,3 +1,4 @@
+pub mod drafts;
 pub mod linking;
 pub mod models;
 pub mod repo;

@@ -172,6 +172,27 @@ pub struct SubmissionCommentDto {
     pub time: Option<String>,
 }
 
+/// A local draft: it never reaches Moodle.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SubmissionDraftDto {
+    pub online_text: String,
+    /// Moodle's text when the draft was written; unknown without an edited text.
+    pub base_text: Option<String>,
+    pub comment: String,
+    pub statement_accepted: bool,
+}
+
+impl SubmissionDraftDto {
+    /// A text the student cleared is a change too, unlike an untouched one.
+    pub fn text_changed(&self) -> bool {
+        self.online_text != self.base_text.as_deref().unwrap_or_default()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        !self.text_changed() && self.comment.is_empty() && !self.statement_accepted
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SubmissionState {
@@ -276,6 +297,8 @@ pub struct StartResultDto {
     pub code: Option<String>,
     pub message: Option<String>,
     pub form: Option<SubmissionFormDto>,
+    /// What the editor left behind on this machine, if anything.
+    pub draft: Option<SubmissionDraftDto>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

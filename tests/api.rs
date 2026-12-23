@@ -5,7 +5,7 @@ mod common;
 use std::rc::Rc;
 
 use common::FakeTransport;
-use contracts::{NewsKind, ResourceFilter, SettingsDto, Source, TaskFilter};
+use contracts::{NewsKind, ResourceFilter, SettingsDto, Source, SubmissionDraftDto, TaskFilter};
 use rust_app_ui::api::Api;
 use rust_app_ui::error::ErrorKind;
 use rust_app_ui::transport::{Transport, UnsupportedTransport};
@@ -252,4 +252,32 @@ async fn native_transport_is_unsupported() {
 
     assert_eq!(error.kind, ErrorKind::Internal);
     assert_eq!(error.message, "no tauri transport");
+}
+
+#[tokio::test]
+async fn save_submission_draft_sends_the_editor_payload() {
+    let fake = FakeTransport::ok(json!(null));
+    let api = api(&fake);
+
+    let draft = SubmissionDraftDto {
+        online_text: "texto".into(),
+        base_text: Some("previo".into()),
+        comment: "comentario".into(),
+        statement_accepted: true,
+    };
+    api.save_submission_draft("assign:1", &draft).await.unwrap();
+
+    assert_eq!(fake.last_command(), "save_submission_draft");
+    assert_eq!(
+        fake.last_args(),
+        json!({
+            "activityId": "assign:1",
+            "draft": {
+                "online_text": "texto",
+                "base_text": "previo",
+                "comment": "comentario",
+                "statement_accepted": true,
+            },
+        })
+    );
 }

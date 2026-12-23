@@ -6,6 +6,7 @@ use sqlx::{FromRow, SqlitePool};
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 
+use crate::db::drafts;
 use crate::error::AppError;
 use crate::moodle::assign::{
     AssignmentView, MoodleComment, SubmissionForm, parse_assignment_view, parse_submission_form,
@@ -18,8 +19,8 @@ use crate::sync::orchestrator::activity_status;
 use super::Cmd;
 use super::dto::{
     AssignmentFileDto, DeleteResultDto, GradingDto, PickResultDto, PickedFileDto, StartResultDto,
-    SubmissionCommentDto, SubmissionDto, SubmissionFileDto, SubmissionFormDto, SubmissionState,
-    SubmitOutcome, SubmitState, TaskCourseDto, TaskDetailDto, UploadResultDto,
+    SubmissionCommentDto, SubmissionDraftDto, SubmissionDto, SubmissionFileDto, SubmissionFormDto,
+    SubmissionState, SubmitOutcome, SubmitState, TaskCourseDto, TaskDetailDto, UploadResultDto,
 };
 
 /// The local activity plus the course and group it belongs to. The `LEFT JOIN`
@@ -437,17 +438,38 @@ pub async fn begin_submission(
     let cmid = assignment_cmid(&context)?;
 
     match submissions.begin(&activity_id, cmid).await {
-        Ok(form) => Ok(StartResultDto {
-            form: Some(form),
-            ..Default::default()
-        }),
+        Ok(form) => {
+            // A draft that cannot be read must not keep the editor closed.
+            let draft = drafts::load(&state.pool, &activity_id)
+                .await
+                .unwrap_or_else(|error| {
+                    tracing::warn!(%error, "could not load the submission draft");
+                    None
+                });
+            Ok(StartResultDto {
+                form: Some(form),
+                draft,
+                ..Default::default()
+            })
+        }
         Err(SubmissionError::Failure(failure)) => Ok(StartResultDto {
             code: Some(failure.code.to_string()),
             message: Some(failure.message),
             form: None,
+            draft: None,
         }),
         Err(SubmissionError::App(error)) => Err(error),
     }
+}
+
+#[tauri::command]
+pub async fn save_submission_draft(
+    state: State<'_, AppState>,
+    activity_id: String,
+    draft: SubmissionDraftDto,
+) -> Cmd<()> {
+    drafts::save(&state.pool, &activity_id, &draft).await?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -816,6 +838,16 @@ pub async fn submit_assignment(
         .submit(&session_id, &online_text, statement_accepted)
         .await?;
 
+    // The write reached Moodle (saved or confirmed): the draft is no longer the
+    // only copy of the text, but it still is of the comment. An ambiguous
+    // failure keeps everything so a retry still has the text.
+    if run.state != SubmitState::Failed
+        && let Some((activity_id, _)) = target.as_ref()
+        && let Err(error) = drafts::keep_comment(&state.pool, activity_id).await
+    {
+        tracing::warn!(%error, "could not clear the submitted draft");
+    }
+
     // A missing local row never turns a finished write into an error the
     // student would retry.
     let mut context = match target.as_ref() {
@@ -862,10 +894,19 @@ pub async fn submit_assignment(
 
 #[tauri::command]
 pub async fn cancel_submission(
+    state: State<'_, AppState>,
     submissions: State<'_, Arc<SubmissionService>>,
     session_id: String,
 ) -> Cmd<()> {
+    // Cancelling discards the draft too: the session is gone, so reopening the
+    // editor must not resurrect what the student abandoned.
+    let target = submissions.session_target(&session_id);
     submissions.cancel(&session_id).await;
+    if let Some((activity_id, _)) = target
+        && let Err(error) = drafts::clear(&state.pool, &activity_id).await
+    {
+        tracing::warn!(%error, "could not clear the submission draft");
+    }
     Ok(())
 }
 
@@ -879,7 +920,13 @@ pub async fn add_submission_comment(
     let context = load_context(&state.pool, &activity_id).await?;
     let cmid = assignment_cmid(&context)?;
 
-    submissions.add_comment(cmid, &content).await
+    submissions.add_comment(cmid, &content).await?;
+
+    // The comment landed: a local cleanup error must not invite a second post.
+    if let Err(error) = drafts::comment_posted(&state.pool, &activity_id, &content).await {
+        tracing::warn!(%error, "could not clear the posted comment draft");
+    }
+    Ok(())
 }
 
 #[cfg(test)]

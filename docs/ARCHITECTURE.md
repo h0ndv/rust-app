@@ -238,9 +238,16 @@ can start a flow.
    names, saves with `submitbutton=Guardar cambios`, and when Moodle kept a draft posts the
    confirmation with `submitbutton=Continuar` and `submissionstatement=1` when required.
    The session is consumed, the page is re-read, and the answer carries a refreshed detail.
-7. `cancel_submission` drops the session and writes nothing.
+7. `cancel_submission` drops the session and the local draft and writes nothing to Moodle.
 8. `add_submission_comment` posts one comment after re-reading the page, and proves it
    landed by comparing the comment list before and after.
+
+`save_submission_draft` never reaches Moodle: it keeps the editor's text, comment and
+statement in `submission_drafts` so a restart does not lose them. An untouched editor
+stores nothing, a draft older than seven days is ignored, and once a submission lands only
+the comment stays, until it is posted. `base_text` is Moodle's text when the draft was
+written: when it no longer matches the form, the editor keeps the draft, warns that Moodle
+has a newer text and offers it.
 
 ### The session store
 

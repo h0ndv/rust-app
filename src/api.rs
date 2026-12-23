@@ -5,8 +5,8 @@ use contracts::{
     ArchiveEntryDto, CourseDetailDto, CourseGroupDto, DashboardDto, DeleteResultDto, GradesDto,
     NewsItemDto, NewsKind, PickResultDto, RecoveryNoticeDto, ResourceDto, ResourceFilter,
     ScheduleEventDto, SearchResultsDto, SessionState, SettingsDto, Source, SourceStatusDto,
-    StartResultDto, SubmitOutcome, SyncRunDto, SyncStatus, TaskDetailDto, TaskDto, TaskFilter,
-    UploadResultDto,
+    StartResultDto, SubmissionDraftDto, SubmitOutcome, SyncRunDto, SyncStatus, TaskDetailDto,
+    TaskDto, TaskFilter, UploadResultDto,
 };
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -105,6 +105,18 @@ impl Api {
         activity_id: &str,
     ) -> impl Future<Output = Result<StartResultDto, UiError>> {
         self.call("begin_submission", json!({ "activityId": activity_id }))
+    }
+
+    /// The local draft of an open editor: it never reaches Moodle.
+    pub fn save_submission_draft(
+        &self,
+        activity_id: &str,
+        draft: &SubmissionDraftDto,
+    ) -> impl Future<Output = Result<(), UiError>> {
+        self.call(
+            "save_submission_draft",
+            json!({ "activityId": activity_id, "draft": draft }),
+        )
     }
 
     pub fn upload_submission_file(

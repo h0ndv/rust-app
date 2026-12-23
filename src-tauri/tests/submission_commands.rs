@@ -283,6 +283,7 @@ fn a_refusal_arrives_as_a_code_and_a_none_payload() {
         code: Some("closed".into()),
         message: Some("the assignment is closed".into()),
         form: None,
+        draft: None,
     };
     let json = serde_json::to_value(&refusal).unwrap();
     assert_eq!(json["code"], "closed");

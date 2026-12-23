@@ -8,9 +8,9 @@ use std::str::FromStr;
 
 use common::FakeTransport;
 use contracts::{
-    AssignmentFileDto, GradingDto, SessionState, SubmissionCommentDto, SubmissionDto,
-    SubmissionFileDto, SubmissionFormDto, SubmissionState, SubmitOutcome, SubmitState,
-    TaskCourseDto, TaskDetailDto,
+    AssignmentFileDto, GradingDto, SessionState, SubmissionCommentDto, SubmissionDraftDto,
+    SubmissionDto, SubmissionFileDto, SubmissionFormDto, SubmissionState, SubmitOutcome,
+    SubmitState, TaskCourseDto, TaskDetailDto,
 };
 use dioxus::core::{AttributeValue, ElementId, Event, NoOpMutations, Template, WriteMutations};
 use dioxus::history::{History, MemoryHistory};
@@ -514,6 +514,26 @@ struct EditorProps {
     comment_pending: bool,
     #[props(default)]
     comment_failed: bool,
+}
+
+#[component]
+fn ConflictHarness(text_conflict: bool) -> Element {
+    rsx! {
+        TaskDetailView {
+            detail: editable_detail(),
+            mode: DetailMode::Edit,
+            form: Some(editable_form()),
+            draft_files: Vec::new(),
+            text: "Mi borrador".to_string(),
+            comment: String::new(),
+            statement: false,
+            outcome: None,
+            text_conflict,
+            on_begin: move |_| {},
+            on_open: move |_| {},
+            on_back: move |_| {},
+        }
+    }
 }
 
 #[component]
@@ -1069,7 +1089,7 @@ fn every_submission_code_has_its_own_label() {
 #[test]
 fn begin_seeds_the_editor_from_the_form() {
     let mut editor = EditorState::default();
-    editor.begin(editable_form());
+    editor.begin(editable_form(), None);
 
     assert_eq!(editor.mode, DetailMode::Edit);
     assert_eq!(editor.files.len(), 1);
@@ -1081,9 +1101,134 @@ fn begin_seeds_the_editor_from_the_form() {
 }
 
 #[test]
+fn begin_seeds_the_editor_from_the_local_draft() {
+    let mut editor = EditorState::default();
+    editor.begin(
+        editable_form(),
+        Some(SubmissionDraftDto {
+            online_text: "Sin enviar".into(),
+            base_text: Some("Texto previo".into()),
+            comment: "Comentario sin enviar".into(),
+            statement_accepted: true,
+        }),
+    );
+
+    assert_eq!(editor.text, "Sin enviar");
+    assert_eq!(editor.comment, "Comentario sin enviar");
+    assert!(editor.statement);
+}
+
+#[test]
+fn an_untouched_editor_has_nothing_to_save() {
+    let mut editor = EditorState::default();
+    editor.begin(editable_form(), None);
+    assert!(editor.local_draft().is_empty());
+
+    editor.text = "Texto nuevo".into();
+    assert_eq!(editor.local_draft().online_text, "Texto nuevo");
+
+    editor.text = "Texto previo".into();
+    assert!(editor.local_draft().is_empty(), "back to Moodle's text");
+}
+
+#[test]
+fn a_comment_draft_does_not_hide_a_newer_text_from_moodle() {
+    let mut editor = EditorState::default();
+    editor.begin(editable_form(), None);
+    editor.comment = "Comentario sin enviar".into();
+    let draft = editor.local_draft();
+
+    let mut form = editable_form();
+    form.online_text = "Editado en la web".into();
+    let mut reopened = EditorState::default();
+    reopened.begin(form, Some(draft));
+
+    assert_eq!(reopened.text, "Editado en la web");
+    assert_eq!(reopened.comment, "Comentario sin enviar");
+}
+
+#[test]
+fn a_cleared_text_stays_cleared_after_a_restart() {
+    let mut editor = EditorState::default();
+    editor.begin(editable_form(), None);
+    editor.text.clear();
+    let draft = editor.local_draft();
+    assert!(!draft.is_empty(), "clearing the text is a change");
+
+    let mut reopened = EditorState::default();
+    reopened.begin(editable_form(), Some(draft));
+
+    assert_eq!(reopened.text, "");
+    assert!(!reopened.text_conflict());
+}
+
+#[test]
+fn a_draft_older_than_the_moodle_text_is_a_conflict_until_resolved() {
+    let mut editor = EditorState::default();
+    editor.begin(editable_form(), None);
+    editor.text = "Mi borrador".into();
+    assert!(!editor.text_conflict(), "Moodle has not changed");
+
+    let mut form = editable_form();
+    form.online_text = "Editado en la web".into();
+    let mut reopened = EditorState::default();
+    reopened.begin(form.clone(), Some(editor.local_draft()));
+    assert_eq!(reopened.text, "Mi borrador", "the draft is not lost");
+    assert!(reopened.text_conflict());
+
+    let mut again = EditorState::default();
+    again.begin(form, Some(reopened.local_draft()));
+    assert!(again.text_conflict(), "autosave must not hide the conflict");
+
+    again.use_moodle_text();
+    assert_eq!(again.text, "Editado en la web");
+    assert!(!again.text_conflict());
+    assert!(again.local_draft().is_empty());
+}
+
+#[test]
+fn the_editor_warns_about_a_newer_moodle_text() {
+    let render = |text_conflict: bool| {
+        common::with_locale(Language::En, || {
+            dioxus_ssr::render_element(rsx! {
+                ConflictHarness { text_conflict }
+            })
+        })
+    };
+
+    let html = render(true);
+    assert!(
+        html.contains("This text changed in Moodle"),
+        "html was {html}"
+    );
+    button_for(&html, "Use the Moodle text");
+    assert!(!render(false).contains("Use the Moodle text"));
+}
+
+#[test]
+fn a_draft_without_an_online_text_field_keeps_the_form_text() {
+    let mut form = editable_form();
+    form.has_online_text = false;
+    form.online_text = "Texto del servidor".into();
+
+    let mut editor = EditorState::default();
+    editor.begin(
+        form,
+        Some(SubmissionDraftDto {
+            online_text: "Sin enviar".into(),
+            base_text: Some("Texto previo".into()),
+            comment: String::new(),
+            statement_accepted: false,
+        }),
+    );
+
+    assert_eq!(editor.text, "Texto del servidor");
+}
+
+#[test]
 fn a_refusal_leaves_the_screen_read_only() {
     let mut editor = EditorState::default();
-    editor.begin(editable_form());
+    editor.begin(editable_form(), None);
     editor.start_refused();
 
     assert_eq!(editor.mode, DetailMode::Read);
@@ -1094,7 +1239,7 @@ fn a_refusal_leaves_the_screen_read_only() {
 #[test]
 fn an_expired_session_drops_the_editor() {
     let mut editor = EditorState::default();
-    editor.begin(editable_form());
+    editor.begin(editable_form(), None);
     editor.session_expired();
 
     assert_eq!(editor.mode, DetailMode::Read);
@@ -1105,7 +1250,7 @@ fn an_expired_session_drops_the_editor() {
 #[test]
 fn uploads_append_and_dedupe_by_name() {
     let mut editor = EditorState::default();
-    editor.begin(editable_form());
+    editor.begin(editable_form(), None);
 
     editor.uploaded(submission_file("uno.pdf"));
     editor.uploaded(submission_file("dos.pdf"));
@@ -1128,7 +1273,7 @@ fn uploads_append_and_dedupe_by_name() {
 #[test]
 fn a_delete_answers_with_the_new_file_list() {
     let mut editor = EditorState::default();
-    editor.begin(editable_form());
+    editor.begin(editable_form(), None);
 
     editor.deleted(vec![submission_file("queda.pdf")]);
 
@@ -1139,7 +1284,7 @@ fn a_delete_answers_with_the_new_file_list() {
 #[test]
 fn a_landed_submission_spends_the_draft_and_keeps_the_comment() {
     let mut editor = EditorState::default();
-    editor.begin(editable_form());
+    editor.begin(editable_form(), None);
     editor.comment = "Mi comentario".into();
     editor.statement = true;
 
@@ -1160,7 +1305,7 @@ fn a_landed_submission_spends_the_draft_and_keeps_the_comment() {
 #[test]
 fn an_unconfirmed_draft_keeps_everything_for_the_retry() {
     let mut editor = EditorState::default();
-    editor.begin(editable_form());
+    editor.begin(editable_form(), None);
     editor.uploaded(submission_file("uno.pdf"));
     editor.comment = "Mi comentario".into();
     editor.statement = true;
@@ -1181,7 +1326,7 @@ fn an_unconfirmed_draft_keeps_everything_for_the_retry() {
 #[test]
 fn a_failed_submission_keeps_the_editor_data() {
     let mut editor = EditorState::default();
-    editor.begin(editable_form());
+    editor.begin(editable_form(), None);
     editor.comment = "Mi comentario".into();
 
     editor.failed(outcome(SubmitState::Failed, Some("empty")));
@@ -1195,7 +1340,7 @@ fn a_failed_submission_keeps_the_editor_data() {
 #[test]
 fn a_failed_result_reopens_with_a_new_session_and_keeps_the_draft_text() {
     let mut editor = EditorState::default();
-    editor.begin(editable_form());
+    editor.begin(editable_form(), None);
     editor.text = "Mi respuesta".into();
     editor.comment = "Mi comentario".into();
     // `submit` spends the session for this outcome too: the old form must not
@@ -1233,7 +1378,7 @@ fn a_failed_result_reopens_with_a_new_session_and_keeps_the_draft_text() {
 #[test]
 fn a_retry_after_an_unconfirmed_draft_keeps_the_draft_and_the_comment() {
     let mut editor = EditorState::default();
-    editor.begin(editable_form());
+    editor.begin(editable_form(), None);
     editor.comment = "Mi comentario".into();
     editor.statement = true;
     editor.draft(outcome(
@@ -1261,7 +1406,7 @@ fn a_retry_after_an_unconfirmed_draft_keeps_the_draft_and_the_comment() {
 #[test]
 fn a_retry_drops_the_text_when_the_new_form_has_no_online_text() {
     let mut editor = EditorState::default();
-    editor.begin(editable_form());
+    editor.begin(editable_form(), None);
     editor.text = "Mi respuesta".into();
     editor.comment = "Mi comentario".into();
     editor.failed(outcome(SubmitState::Failed, Some("file_missing")));
@@ -1282,7 +1427,7 @@ fn a_retry_drops_the_text_when_the_new_form_has_no_online_text() {
 #[test]
 fn a_failed_comment_flips_a_non_result_mode_and_sets_the_flag() {
     let mut editor = EditorState::default();
-    editor.begin(editable_form());
+    editor.begin(editable_form(), None);
     editor.comment = "Mi comentario".into();
     assert_eq!(editor.mode, DetailMode::Edit);
 
@@ -1297,7 +1442,7 @@ fn a_failed_comment_flips_a_non_result_mode_and_sets_the_flag() {
 #[test]
 fn a_pending_comment_clears_a_previous_failure() {
     let mut editor = EditorState::default();
-    editor.begin(editable_form());
+    editor.begin(editable_form(), None);
     editor.comment = "Mi comentario".into();
     editor.submitted(outcome(SubmitState::Submitted, None));
     editor.comment_failed();
@@ -1313,7 +1458,7 @@ fn a_pending_comment_clears_a_previous_failure() {
 #[test]
 fn a_posted_comment_clears_the_text_and_the_flags() {
     let mut editor = EditorState::default();
-    editor.begin(editable_form());
+    editor.begin(editable_form(), None);
     editor.comment = "Mi comentario".into();
     editor.submitted(outcome(SubmitState::Submitted, None));
     editor.comment_pending();

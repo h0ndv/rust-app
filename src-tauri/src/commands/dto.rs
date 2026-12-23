@@ -2,9 +2,9 @@ pub use contracts::{
     AgendaDayDto, AssignmentFileDto, DashboardDto, DeleteResultDto, GradeRowDto, GradeTotalDto,
     GradesDto, GradingDto, NewsItemDto, NewsKind, PickResultDto, PickedFileDto, RecoveryNoticeDto,
     ResourceDto, ResourceFilter, ScheduleEventDto, SearchHitDto, SearchResultsDto, SettingsDto,
-    StartResultDto, SubmissionCommentDto, SubmissionDto, SubmissionFileDto, SubmissionFormDto,
-    SubmissionState, SubmitOutcome, SubmitState, TaskCourseDto, TaskDetailDto, TaskDto, TaskFilter,
-    UploadResultDto,
+    StartResultDto, SubmissionCommentDto, SubmissionDraftDto, SubmissionDto, SubmissionFileDto,
+    SubmissionFormDto, SubmissionState, SubmitOutcome, SubmitState, TaskCourseDto, TaskDetailDto,
+    TaskDto, TaskFilter, UploadResultDto,
 };
 
 pub type RecoveryDto = RecoveryNoticeDto;
@@ -19,6 +19,7 @@ mod tests {
             code: Some("closed".into()),
             message: Some("the assignment is closed".into()),
             form: None,
+            draft: None,
         })
         .unwrap();
 

@@ -355,6 +355,10 @@ _version: 2
   es: 'Añadir archivos'
 'taskDetail.removeFile':
   es: 'Quitar'
+'taskDetail.textConflict':
+  es: 'Este texto cambió en Moodle después de que escribiste este borrador. Estás viendo tu borrador; si lo envías, reemplaza la versión de Moodle.'
+'taskDetail.useMoodleText':
+  es: 'Usar el texto de Moodle'
 'taskDetail.onlineText':
   es: 'Texto en línea'
 'taskDetail.comment':

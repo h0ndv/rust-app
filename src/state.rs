@@ -250,3 +250,13 @@ pub(crate) fn spawn_future(future: impl Future<Output = ()> + 'static) {
         std::mem::drop(future);
     }
 }
+
+/// Waits without blocking the webview. Native builds never poll it, because
+/// `spawn_future` drops the future.
+pub(crate) async fn sleep_ms(milliseconds: u32) {
+    #[cfg(target_arch = "wasm32")]
+    gloo_timers::future::TimeoutFuture::new(milliseconds).await;
+
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = milliseconds;
+}

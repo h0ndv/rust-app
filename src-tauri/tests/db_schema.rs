@@ -132,6 +132,7 @@ async fn creates_all_tables() {
         "search_index",
         "recent_searches",
         "grade_components",
+        "submission_drafts",
     ] {
         let exists: i64 =
             sqlx::query_scalar("SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?")
