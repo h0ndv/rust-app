@@ -115,7 +115,7 @@ fn ResourceRow(
             span { class: "text-xs text-muted-foreground uppercase", "{t(kind)}" }
             span { class: "text-xs text-muted-foreground", "{size}" }
             if downloaded {
-                span { class: "text-xs text-emerald-600", "{t(\"resources.downloaded\")}" }
+                span { class: "text-xs text-success-foreground", "{t(\"resources.downloaded\")}" }
                 Button {
                     size: ButtonSize::Sm,
                     variant: ButtonVariant::Ghost,

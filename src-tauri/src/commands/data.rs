@@ -81,6 +81,7 @@ struct TaskRow {
     course_fullname: String,
     course_section: Option<String>,
     course_shortname: Option<String>,
+    group_id: Option<String>,
     name: String,
     due_at: Option<i64>,
     status: Option<String>,
@@ -102,6 +103,7 @@ struct ResourceRow {
     url: String,
     acknowledged_at: Option<String>,
     local_path: Option<String>,
+    group_id: Option<String>,
 }
 
 #[derive(FromRow)]
@@ -115,6 +117,9 @@ struct ScheduleRow {
     room: Option<String>,
     building: Option<String>,
     instructor: Option<String>,
+    group_id: Option<String>,
+    starts_on: Option<String>,
+    ends_on: Option<String>,
 }
 
 #[derive(FromRow)]
@@ -168,6 +173,7 @@ struct NewsRow {
     title: String,
     body: String,
     published_at: Option<i64>,
+    url: Option<String>,
 }
 
 impl From<TaskRow> for TaskDto {
@@ -185,6 +191,7 @@ impl From<TaskRow> for TaskDto {
             is_new: row.acknowledged_at.is_none(),
             course_section: row.course_section,
             course_shortname: row.course_shortname,
+            group_id: row.group_id,
         }
     }
 }
@@ -202,6 +209,7 @@ impl From<ResourceRow> for ResourceDto {
             url: row.url,
             is_new: row.acknowledged_at.is_none(),
             downloaded: row.local_path.is_some(),
+            group_id: row.group_id,
         }
     }
 }
@@ -218,6 +226,9 @@ impl From<ScheduleRow> for ScheduleEventDto {
             room: row.room,
             building: row.building,
             instructor: row.instructor,
+            group_id: row.group_id,
+            starts_on: row.starts_on,
+            ends_on: row.ends_on,
         }
     }
 }
@@ -226,7 +237,7 @@ async fn load_tasks(pool: &sqlx::SqlitePool) -> Cmd<Vec<TaskDto>> {
     let rows: Vec<TaskRow> = sqlx::query_as(
         "SELECT a.id, a.course_id, c.fullname AS course_fullname,
                 c.section AS course_section, c.shortname AS course_shortname,
-                a.name, a.due_at,
+                c.group_id, a.name, a.due_at,
                 a.status, a.submitted, a.grade, a.url, a.acknowledged_at
          FROM activities a
          JOIN courses c ON c.id = a.course_id
@@ -243,7 +254,7 @@ async fn load_tasks(pool: &sqlx::SqlitePool) -> Cmd<Vec<TaskDto>> {
 async fn load_resources(state: &AppState) -> Cmd<Vec<ResourceDto>> {
     let rows: Vec<ResourceRow> = sqlx::query_as(
         "SELECT f.id, f.course_id, c.fullname AS course_fullname, f.name, f.kind,
-                f.mimetype, f.size, f.url, f.acknowledged_at, f.local_path
+                f.mimetype, f.size, f.url, f.acknowledged_at, f.local_path, c.group_id
          FROM files f
          LEFT JOIN courses c ON c.id = f.course_id
          WHERE f.archived_at IS NULL
@@ -259,7 +270,8 @@ async fn load_resources(state: &AppState) -> Cmd<Vec<ResourceDto>> {
 async fn load_schedule(state: &AppState) -> Cmd<Vec<ScheduleEventDto>> {
     let rows: Vec<ScheduleRow> = sqlx::query_as(
         "SELECT s.id, c.fullname AS course_title, s.title, s.day_of_week, s.start_time,
-                s.end_time, s.room, s.building, s.instructor
+                s.end_time, s.room, s.building, s.instructor, c.group_id,
+                s.starts_on, s.ends_on
          FROM schedule_events s
          LEFT JOIN courses c ON c.id = s.course_id
          ORDER BY s.day_of_week, s.start_time",
@@ -271,10 +283,16 @@ async fn load_schedule(state: &AppState) -> Cmd<Vec<ScheduleEventDto>> {
     Ok(rows.into_iter().map(ScheduleEventDto::from).collect())
 }
 
-/// Orders the week from `today` (1 = Monday) and wraps into the next one, so a
-/// Friday still sees Monday's class ahead.
-/// Today plus the next six local days. Classes come from the weekly schedule
-/// (the source has no dates); tasks come from `due_at` mapped to the local day.
+/// Whether a weekly block is given on that day. Dates compare as text because
+/// they are stored as `YYYY-MM-DD`; a block without them has no known limit.
+fn runs_on(event: &ScheduleEventDto, date: NaiveDate) -> bool {
+    let date = date.format("%Y-%m-%d").to_string();
+    event.starts_on.as_ref().is_none_or(|first| *first <= date)
+        && event.ends_on.as_ref().is_none_or(|last| date <= *last)
+}
+
+/// Today plus the next six local days. Classes come from the weekly schedule,
+/// within the dates of each block; tasks come from `due_at` mapped to the local day.
 /// The window is exactly seven days so the interface can label the first two.
 pub fn build_agenda(
     tasks: &[TaskDto],
@@ -288,7 +306,7 @@ pub fn build_agenda(
 
             let mut classes: Vec<ScheduleEventDto> = schedule
                 .iter()
-                .filter(|event| event.day == Some(weekday))
+                .filter(|event| event.day == Some(weekday) && runs_on(event, date))
                 .cloned()
                 .collect();
             classes.sort_by(|left, right| left.start.cmp(&right.start));
@@ -317,13 +335,19 @@ fn local_date(epoch: i64) -> Option<NaiveDate> {
         .map(|when| when.date_naive())
 }
 
-fn next_classes(mut schedule: Vec<ScheduleEventDto>, today: i64) -> Vec<ScheduleEventDto> {
-    schedule.retain(|event| event.day.is_some_and(|day| (1..=7).contains(&day)));
-
+/// Orders the week from `today` and wraps into the next one, so a Friday still
+/// sees Monday's class ahead.
+fn next_classes(mut schedule: Vec<ScheduleEventDto>, today: NaiveDate) -> Vec<ScheduleEventDto> {
+    let weekday = i64::from(today.weekday().number_from_monday());
     let offset = |event: &ScheduleEventDto| {
-        let day = event.day.unwrap_or(today);
-        (day - today).rem_euclid(7)
+        let day = event.day.unwrap_or(weekday);
+        (day - weekday).rem_euclid(7)
     };
+
+    schedule.retain(|event| {
+        event.day.is_some_and(|day| (1..=7).contains(&day))
+            && runs_on(event, today + Duration::days(offset(event)))
+    });
     schedule.sort_by(|left, right| {
         offset(left)
             .cmp(&offset(right))
@@ -351,9 +375,8 @@ pub async fn get_dashboard(state: State<'_, AppState>) -> Cmd<DashboardDto> {
         .collect();
 
     let schedule = load_schedule(&state).await?;
-    let local_now = Local::now();
-    let today = local_now.weekday().number_from_monday() as i64;
-    let agenda = build_agenda(&tasks, &schedule, local_now.date_naive());
+    let today = Local::now().date_naive();
+    let agenda = build_agenda(&tasks, &schedule, today);
     let upcoming: Vec<ScheduleEventDto> =
         next_classes(schedule, today).into_iter().take(5).collect();
 
@@ -662,17 +685,17 @@ pub async fn list_news(state: State<'_, AppState>) -> Cmd<Vec<NewsItemDto>> {
 pub async fn news_items(pool: &sqlx::SqlitePool) -> Cmd<Vec<NewsItemDto>> {
     let rows: Vec<NewsRow> = sqlx::query_as(
         "SELECT 'announcement' AS kind, a.id, c.fullname AS course_title, c.group_id,
-                a.title, a.body, a.published_at
+                a.title, a.body, a.published_at, a.url
          FROM announcements a
          LEFT JOIN courses c ON c.id = a.course_id
          WHERE a.acknowledged_at IS NULL
          UNION ALL
-         SELECT 'file', f.id, c.fullname, c.group_id, f.name, '', NULL
+         SELECT 'file', f.id, c.fullname, c.group_id, f.name, '', NULL, NULL
          FROM files f
          LEFT JOIN courses c ON c.id = f.course_id
          WHERE f.acknowledged_at IS NULL AND f.archived_at IS NULL
          UNION ALL
-         SELECT 'activity', a.id, c.fullname, c.group_id, a.name, a.description, a.due_at
+         SELECT 'activity', a.id, c.fullname, c.group_id, a.name, a.description, a.due_at, NULL
          FROM activities a
          LEFT JOIN courses c ON c.id = a.course_id
          WHERE a.acknowledged_at IS NULL AND a.archived_at IS NULL
@@ -694,6 +717,7 @@ pub async fn news_items(pool: &sqlx::SqlitePool) -> Cmd<Vec<NewsItemDto>> {
             body: row.body,
             published_at: row.published_at,
             kind: row.kind,
+            url: row.url,
         })
         .collect())
 }
@@ -711,6 +735,7 @@ struct SearchRow {
     body: String,
     group_id: Option<String>,
     course: Option<String>,
+    url: Option<String>,
 }
 
 /// FTS5 expression for what the user typed: every alphanumeric run becomes a
@@ -751,7 +776,7 @@ pub async fn search_hits(pool: &sqlx::SqlitePool, cleaned: &str) -> Cmd<Vec<Sear
     let rows: Vec<SearchRow> = sqlx::query_as(
         "SELECT search_index.kind, search_index.entity_id,
                 search_index.title, search_index.body,
-                c.group_id AS group_id, c.fullname AS course
+                c.group_id AS group_id, c.fullname AS course, an.url AS url
          FROM search_index
          LEFT JOIN activities a
            ON search_index.kind = 'activity' AND a.id = search_index.entity_id
@@ -779,6 +804,7 @@ pub async fn search_hits(pool: &sqlx::SqlitePool, cleaned: &str) -> Cmd<Vec<Sear
             body: row.body,
             group_id: row.group_id,
             course: row.course,
+            url: row.url,
         })
         .collect())
 }
@@ -1029,6 +1055,7 @@ mod tests {
             course_fullname: "Mineria de Datos".into(),
             course_section: Some("00G".into()),
             course_shortname: Some("30061.202620".into()),
+            group_id: None,
             name: "Actividad 1".into(),
             due_at: None,
             status: Some("pending".into()),
@@ -1262,6 +1289,8 @@ mod tests {
                 instructor: Some("Ana Perez".into()),
                 term: Some("202620".into()),
                 raw_json: Some("{}".into()),
+                starts_on: Some("2026-08-10".into()),
+                ends_on: Some("2026-12-31".into()),
             }],
         }
     }
@@ -1320,11 +1349,28 @@ mod tests {
         schedule.iter().map(|event| event.day).collect()
     }
 
+    /// November 2026 starts on a Sunday, so the 1st plus N is weekday N.
+    fn on_weekday(weekday: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, 11, 1 + weekday).expect("a date")
+    }
+
+    #[test]
+    fn a_finished_block_is_not_a_next_class() {
+        let mut last_friday = class(5, "09:00");
+        last_friday.ends_on = Some("2026-11-06".into());
+        let mut ended = class(1, "08:00");
+        ended.ends_on = Some("2026-11-06".into());
+
+        let ordered = next_classes(vec![ended, last_friday], on_weekday(5));
+
+        assert_eq!(days(&ordered), vec![Some(5)]);
+    }
+
     #[test]
     fn wraps_next_classes_into_the_next_week() {
         let schedule = vec![class(1, "08:00"), class(3, "10:00"), class(5, "09:00")];
 
-        let ordered = next_classes(schedule, 5);
+        let ordered = next_classes(schedule, on_weekday(5));
 
         assert_eq!(days(&ordered), vec![Some(5), Some(1), Some(3)]);
     }
@@ -1333,7 +1379,7 @@ mod tests {
     fn keeps_classes_of_the_current_day_in_time_order() {
         let schedule = vec![class(2, "12:00"), class(2, "08:00"), class(4, "09:00")];
 
-        let ordered = next_classes(schedule, 2);
+        let ordered = next_classes(schedule, on_weekday(2));
 
         let starts: Vec<Option<&str>> =
             ordered.iter().map(|event| event.start.as_deref()).collect();
@@ -1344,7 +1390,7 @@ mod tests {
     fn drops_classes_without_a_weekday() {
         let schedule = vec![ScheduleEventDto::default(), class(2, "08:00")];
 
-        let ordered = next_classes(schedule, 1);
+        let ordered = next_classes(schedule, on_weekday(1));
 
         assert_eq!(days(&ordered), vec![Some(2)]);
     }

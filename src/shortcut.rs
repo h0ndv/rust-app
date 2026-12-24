@@ -4,8 +4,11 @@ pub fn is_search_shortcut(ctrl: bool, meta: bool, key: &str) -> bool {
     (ctrl || meta) && key.eq_ignore_ascii_case("k")
 }
 
+/// Focuses the search box, or calls `on_missing` when the screen has none.
+/// `on_missing` runs in a DOM listener, outside the Dioxus runtime: it may write
+/// a signal, not navigate.
 #[cfg(target_arch = "wasm32")]
-pub fn use_search_shortcut(input_id: &'static str) {
+pub fn use_search_shortcut(input_id: &'static str, on_missing: impl FnMut() + 'static) {
     use std::rc::Rc;
 
     use dioxus::prelude::use_hook;
@@ -26,6 +29,7 @@ pub fn use_search_shortcut(input_id: &'static str) {
         }
     }
 
+    let on_missing = std::cell::RefCell::new(on_missing);
     use_hook(move || {
         let Some(window) = web_sys::window() else {
             return Rc::new(None::<KeyListener>);
@@ -47,6 +51,7 @@ pub fn use_search_shortcut(input_id: &'static str) {
                 .and_then(|document| document.get_element_by_id(input_id))
                 .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
             else {
+                (on_missing.borrow_mut())();
                 return;
             };
 
@@ -61,4 +66,4 @@ pub fn use_search_shortcut(input_id: &'static str) {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub fn use_search_shortcut(_input_id: &'static str) {}
+pub fn use_search_shortcut(_input_id: &'static str, _on_missing: impl FnMut() + 'static) {}

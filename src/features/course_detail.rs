@@ -228,12 +228,14 @@ fn SectionRow(section: CourseSectionDto) -> Element {
     let label = section
         .section
         .unwrap_or_else(|| t("courseDetail.noSection"));
-    let teacher = section
-        .teacher
-        .unwrap_or_else(|| t("courseDetail.noTeacher"));
+    // Moodle rarely says who teaches; the schedule block carries the name.
+    let text = match section.teacher.filter(|teacher| !teacher.is_empty()) {
+        Some(teacher) => format!("{label} · {teacher}"),
+        None => label,
+    };
 
     rsx! {
-        li { class: "rounded-md border border-border px-3 py-1", "{label} · {teacher}" }
+        li { class: "rounded-md border border-border px-3 py-1", "{text}" }
     }
 }
 

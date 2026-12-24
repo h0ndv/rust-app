@@ -36,6 +36,13 @@ fn clock(value: &str) -> Option<String> {
         .map(|date| date.format("%H:%M").to_string())
 }
 
+/// The date in the offset the source wrote, which is the local one.
+fn day(value: &str) -> Option<String> {
+    DateTime::parse_from_rfc3339(value)
+        .ok()
+        .map(|date| date.format("%Y-%m-%d").to_string())
+}
+
 fn weekday(name: &str) -> Option<i64> {
     match name.to_lowercase().as_str() {
         "monday" => Some(1),
@@ -92,6 +99,9 @@ pub fn parse_schedule_response(raw: &str) -> Result<Vec<InstructionalEvent>, App
             continue;
         };
 
+        let starts_on = day(start_on);
+        let ends_on = day(end_on);
+
         let days: Vec<String> = node
             .pointer("/recurrence/repeatRule/daysOfWeek")
             .and_then(Value::as_array)
@@ -110,12 +120,12 @@ pub fn parse_schedule_response(raw: &str) -> Result<Vec<InstructionalEvent>, App
         let instructor = instructor(node);
         let repeated = days.len() > 1;
 
-        for day in days {
-            let Some(day_of_week) = weekday(&day) else {
+        for name in days {
+            let Some(day_of_week) = weekday(&name) else {
                 continue;
             };
             let event_id = if repeated {
-                format!("{id}#{day}")
+                format!("{id}#{name}")
             } else {
                 id.clone()
             };
@@ -130,6 +140,8 @@ pub fn parse_schedule_response(raw: &str) -> Result<Vec<InstructionalEvent>, App
                 room: room.clone(),
                 building: building.clone(),
                 instructor: instructor.clone(),
+                starts_on: starts_on.clone(),
+                ends_on: ends_on.clone(),
             });
         }
     }

@@ -1112,6 +1112,8 @@ impl SyncOrchestrator {
                     instructor: event.instructor.clone(),
                     term: event.term.clone(),
                     raw_json: None,
+                    starts_on: event.starts_on.clone(),
+                    ends_on: event.ends_on.clone(),
                 })
                 .await
             {

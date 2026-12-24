@@ -1,7 +1,7 @@
 use contracts::{AgendaDayDto, DashboardDto, ResourceDto, ScheduleEventDto, TaskDto};
 use dioxus::prelude::*;
 
-use crate::components::{EmptyNote, ErrorNote, Loading, Screen};
+use crate::components::{EmptyNote, ErrorNote, Loading, RowLink, Screen};
 use crate::format::{format_agenda_date, format_date_local, weekdays};
 use crate::i18n::{Language, resolve_language, t};
 use crate::router::Route;
@@ -26,17 +26,47 @@ fn active_language() -> Language {
     resolve_language(&rust_i18n::locale())
 }
 
+fn course_route(group_id: Option<&String>, focus: Option<&String>) -> Option<Route> {
+    group_id.map(|group_id| Route::CourseDetail {
+        group_id: group_id.clone(),
+        focus: focus.cloned(),
+    })
+}
+
+/// Only assignments have a detail screen; a quiz opens in its course.
+pub fn task_route(task: &TaskDto) -> Option<Route> {
+    if task.id.starts_with("assign:") {
+        return Some(Route::TaskDetail {
+            id: task.id.clone(),
+        });
+    }
+    course_route(task.group_id.as_ref(), Some(&task.id))
+}
+
+pub fn class_route(event: &ScheduleEventDto) -> Option<Route> {
+    course_route(event.group_id.as_ref(), None)
+}
+
+pub fn resource_route(resource: &ResourceDto) -> Option<Route> {
+    course_route(resource.group_id.as_ref(), Some(&resource.id))
+}
+
+const LIST: &str =
+    "flex flex-col divide-y divide-border overflow-hidden rounded-lg border border-border";
+
 #[component]
 fn TaskList(tasks: Vec<TaskDto>) -> Element {
     let language = active_language();
 
     rsx! {
-        ul { class: "flex flex-col divide-y divide-border rounded-lg border border-border",
+        ul { class: LIST,
             for task in tasks {
-                li { key: "{task.id}", class: "flex flex-col gap-1 p-3",
-                    span { class: "font-medium", "{task.title}" }
-                    span { class: "text-xs text-muted-foreground",
-                        "{task.course_name} · {format_date_local(task.due_at, language)}"
+                li { key: "{task.id}",
+                    RowLink { route: task_route(&task), class: "flex flex-col gap-1 p-3",
+                        span { class: "font-medium", "{task.title}" }
+                        span { class: "text-xs text-muted-foreground",
+                            "{task.course_name} · {format_date_local(task.due_at, language)}"
+                        }
                     }
                 }
             }
@@ -47,15 +77,19 @@ fn TaskList(tasks: Vec<TaskDto>) -> Element {
 #[component]
 fn ClassList(events: Vec<ScheduleEventDto>) -> Element {
     rsx! {
-        ul { class: "flex flex-col divide-y divide-border rounded-lg border border-border",
+        ul { class: LIST,
             for event in events {
-                li { key: "{event.id}", class: "flex flex-wrap items-center gap-2 p-3 text-sm",
-                    span { class: "font-medium", "{event.title}" }
-                    span { class: "text-muted-foreground",
-                        "{event.start.as_deref().unwrap_or_default()} - {event.end.as_deref().unwrap_or_default()}"
-                    }
-                    if let Some(room) = event.room {
-                        span { class: "text-muted-foreground", "{room}" }
+                li { key: "{event.id}",
+                    RowLink {
+                        route: class_route(&event),
+                        class: "flex flex-wrap items-center gap-2 p-3 text-sm",
+                        span { class: "font-medium", "{event.title}" }
+                        span { class: "text-muted-foreground",
+                            "{event.start.as_deref().unwrap_or_default()} - {event.end.as_deref().unwrap_or_default()}"
+                        }
+                        if let Some(room) = event.room {
+                            span { class: "text-muted-foreground", "{room}" }
+                        }
                     }
                 }
             }
@@ -66,9 +100,13 @@ fn ClassList(events: Vec<ScheduleEventDto>) -> Element {
 #[component]
 fn ResourceList(resources: Vec<ResourceDto>) -> Element {
     rsx! {
-        ul { class: "flex flex-col divide-y divide-border rounded-lg border border-border",
+        ul { class: LIST,
             for resource in resources {
-                li { key: "{resource.id}", class: "p-3 text-sm", "{resource.title}" }
+                li { key: "{resource.id}",
+                    RowLink { route: resource_route(&resource), class: "block p-3 text-sm",
+                        "{resource.title}"
+                    }
+                }
             }
         }
     }
@@ -108,22 +146,30 @@ fn AgendaList(days: Vec<AgendaDayDto>) -> Element {
                                 h4 { class: "text-xs font-semibold tracking-wide text-muted-foreground uppercase",
                                     "{agenda_label(index, weekday, &date, language)}"
                                 }
-                                ul { class: "flex flex-col divide-y divide-border rounded-lg border border-border",
+                                ul { class: LIST,
                                     for class in classes {
-                                        li { key: "{class.id}", class: "flex flex-wrap items-center gap-2 p-2 text-sm",
-                                            span { class: "text-muted-foreground",
-                                                "{class.start.as_deref().unwrap_or_default()} - {class.end.as_deref().unwrap_or_default()}"
-                                            }
-                                            span { class: "font-medium", "{class.title}" }
-                                            if let Some(room) = class.room {
-                                                span { class: "text-xs text-muted-foreground", "{room}" }
+                                        li { key: "{class.id}",
+                                            RowLink {
+                                                route: class_route(&class),
+                                                class: "flex flex-wrap items-center gap-2 p-2 text-sm",
+                                                span { class: "text-muted-foreground",
+                                                    "{class.start.as_deref().unwrap_or_default()} - {class.end.as_deref().unwrap_or_default()}"
+                                                }
+                                                span { class: "font-medium", "{class.title}" }
+                                                if let Some(room) = class.room {
+                                                    span { class: "text-xs text-muted-foreground", "{room}" }
+                                                }
                                             }
                                         }
                                     }
                                     for task in tasks {
-                                        li { key: "{task.id}", class: "flex flex-col gap-0.5 p-2 text-sm",
-                                            span { class: "font-medium", "{task.title}" }
-                                            span { class: "text-xs text-muted-foreground", "{task.course_name}" }
+                                        li { key: "{task.id}",
+                                            RowLink {
+                                                route: task_route(&task),
+                                                class: "flex flex-col gap-0.5 p-2 text-sm",
+                                                span { class: "font-medium", "{task.title}" }
+                                                span { class: "text-xs text-muted-foreground", "{task.course_name}" }
+                                            }
                                         }
                                     }
                                 }

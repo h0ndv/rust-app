@@ -10,8 +10,8 @@ use contracts::{ScheduleEventDto, TaskDto};
 use crate::error::AppError;
 
 const BYDAY: [&str; 7] = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"];
-/// A semester is about 18 weeks; without term dates in the database the series
-/// stops there instead of repeating forever.
+/// A semester is about 18 weeks; a block without an end date stops there
+/// instead of repeating forever.
 const WEEKS: u32 = 18;
 const FOLD: usize = 75;
 
@@ -43,8 +43,19 @@ pub fn calendar_ics(
         else {
             continue;
         };
-        let Some(date) = next_weekday(today, day) else {
+        let first_day =
+            parse_day(event.starts_on.as_deref()).map_or(today, |first| first.max(today));
+        let Some(date) = next_weekday(first_day, day) else {
             continue;
+        };
+        let last_day = parse_day(event.ends_on.as_deref());
+        if last_day.is_some_and(|last| last < date) {
+            continue;
+        }
+        let limit = match last_day {
+            // Local like DTSTART: RFC 5545 asks both to have the same form.
+            Some(last) => format!("UNTIL={}", floating(last, (23, 59))),
+            None => format!("COUNT={WEEKS}"),
         };
 
         let location = [event.room.clone(), event.building.clone()]
@@ -60,7 +71,7 @@ pub fn calendar_ics(
         lines.push(format!("DTSTART:{}", floating(date, start)));
         lines.push(format!("DTEND:{}", floating(date, end)));
         lines.push(format!(
-            "RRULE:FREQ=WEEKLY;BYDAY={};COUNT={WEEKS}",
+            "RRULE:FREQ=WEEKLY;BYDAY={};{limit}",
             BYDAY[(day - 1) as usize]
         ));
         lines.push(format!("SUMMARY:{}", escape(&event.title)));
@@ -158,6 +169,10 @@ fn fold(line: &str) -> String {
 fn parse_time(value: &str) -> Option<(u32, u32)> {
     let (hours, minutes) = value.trim().split_once(':')?;
     Some((hours.parse().ok()?, minutes.parse().ok()?))
+}
+
+fn parse_day(value: Option<&str>) -> Option<NaiveDate> {
+    NaiveDate::parse_from_str(value?, "%Y-%m-%d").ok()
 }
 
 fn next_weekday(today: NaiveDate, day: i64) -> Option<NaiveDate> {

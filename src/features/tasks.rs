@@ -31,6 +31,9 @@ const FILTERS: [(TaskFilter, &str); 8] = [
     (TaskFilter::Informational, "tasks.filters.informational"),
 ];
 
+/// Kept while the app is open, so coming back from a task finds the same list.
+static FILTER: GlobalSignal<TaskFilter> = Signal::global(|| TaskFilter::All);
+
 fn active_language() -> Language {
     resolve_language(&rust_i18n::locale())
 }
@@ -152,16 +155,15 @@ pub fn TasksScreen() -> Element {
     let app = use_app();
     let resource_api = app.api.clone();
     let data_version = app.data_version;
-    let mut filter = use_signal(|| TaskFilter::All);
 
     let mut tasks = use_resource(move || {
         let _ = data_version();
-        let selected = filter();
+        let selected = FILTER();
         let api = resource_api.clone();
         async move { api.list_tasks(selected).await }
     });
 
-    let active = filter();
+    let active = FILTER();
 
     let actions = rsx! {
         div { class: "flex flex-wrap gap-2", role: "group", aria_label: t("tasks.title"),
@@ -175,7 +177,7 @@ pub fn TasksScreen() -> Element {
                         ButtonVariant::Outline
                     },
                     aria_pressed: (value == active).to_string(),
-                    onclick: move |_| filter.set(value),
+                    onclick: move |_| *FILTER.write() = value,
                     "{t(key)}"
                 }
             }

@@ -33,4 +33,7 @@ pub struct InstructionalEvent {
     pub room: Option<String>,
     pub building: Option<String>,
     pub instructor: Option<String>,
+    /// First and last local day of the block, as `YYYY-MM-DD`.
+    pub starts_on: Option<String>,
+    pub ends_on: Option<String>,
 }

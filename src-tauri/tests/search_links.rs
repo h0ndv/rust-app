@@ -35,8 +35,8 @@ async fn seeded_pool() -> SqlitePool {
     .await
     .unwrap();
     sqlx::query(
-        "INSERT INTO announcements (id, course_id, title)
-         VALUES ('announcement:1', 'course:1', 'Aviso lab')",
+        "INSERT INTO announcements (id, course_id, title, url)
+         VALUES ('announcement:1', 'course:1', 'Aviso lab', 'https://example.com/aviso')",
     )
     .execute(&pool)
     .await
@@ -76,6 +76,11 @@ async fn search_hits_resolve_the_course_group() {
     assert_eq!(activity.group_id.as_deref(), Some("group:1"));
     assert_eq!(file.group_id.as_deref(), Some("group:1"));
     assert_eq!(announcement.group_id.as_deref(), Some("group:1"));
+    assert_eq!(
+        announcement.url.as_deref(),
+        Some("https://example.com/aviso")
+    );
+    assert_eq!(activity.url, None);
 }
 
 #[tokio::test]
@@ -111,4 +116,9 @@ async fn news_items_resolve_the_course_group() {
             .iter()
             .all(|item| item.group_id.as_deref() == Some("group:1"))
     );
+    let urls: Vec<&str> = items
+        .iter()
+        .filter_map(|item| item.url.as_deref())
+        .collect();
+    assert_eq!(urls, vec!["https://example.com/aviso"]);
 }

@@ -151,8 +151,8 @@ async fn group_joins_both_sections_and_shows_due_date() {
     let now = chrono::Utc::now().timestamp();
 
     sqlx::query(
-        "INSERT INTO activities (id, course_id, name, modtype, due_at)
-         VALUES ('assign:1', 'moodle:821065', 'Taller', 'assign', ?)",
+        "INSERT INTO activities (id, course_id, name, modtype, status, due_at)
+         VALUES ('assign:1', 'moodle:821065', 'Taller', 'assign', 'pending', ?)",
     )
     .bind(now + 86_400)
     .execute(repo.pool())
@@ -160,10 +160,25 @@ async fn group_joins_both_sections_and_shows_due_date() {
     .unwrap();
 
     sqlx::query(
-        "INSERT INTO activities (id, course_id, name, modtype, due_at)
-         VALUES ('assign:2', 'moodle:821065', 'Vieja', 'assign', ?)",
+        "INSERT INTO activities (id, course_id, name, modtype, status, due_at)
+         VALUES ('assign:2', 'moodle:821065', 'Vieja', 'assign', 'overdue', ?)",
     )
     .bind(now - 86_400)
+    .execute(repo.pool())
+    .await
+    .unwrap();
+
+    // None of these is work to hand in, so none reaches the course card.
+    sqlx::query(
+        "INSERT INTO activities (id, course_id, name, modtype, status, submitted, due_at)
+         VALUES ('page:1', 'moodle:821065', 'Guía', 'resource', 'informational', 0, NULL),
+                ('url:1', 'moodle:821065', 'Enlace', 'url', 'informational', 0, NULL),
+                ('forum:1', 'moodle:821065', 'Foro', 'forum', 'unconfirmed', 0, NULL),
+                ('feedback:1', 'moodle:821065', 'Encuesta', 'feedback', 'pending', 0, ?1),
+                ('quiz:1', 'moodle:821065', 'Control', 'quiz', 'no_data', 0, NULL),
+                ('assign:3', 'moodle:821065', 'Lista', 'assign', 'submitted', 1, ?1)",
+    )
+    .bind(now + 3_600)
     .execute(repo.pool())
     .await
     .unwrap();

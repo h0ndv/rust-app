@@ -33,22 +33,22 @@ fn missing_grade_uses_the_catalog() {
 
 #[test]
 fn chilean_date_uses_the_offset() {
-    // 2026-11-24T12:00:00Z at UTC-3 must render as local 09:00 on a 12-hour clock.
+    // 2026-11-24T12:00:00Z at UTC-3 must render as local 09:00.
     let formatted = format_date(Some(1_795_521_600), Language::Es, -180);
-    assert_eq!(formatted, "24-nov, 09:00 a. m.");
+    assert_eq!(formatted, "24-nov, 09:00");
 }
 
 #[test]
-fn chilean_afternoon_uses_the_pm_marker() {
+fn the_afternoon_uses_the_24_hour_clock() {
     // 2026-11-24T20:00:00Z at UTC-3 is local 17:00.
     let formatted = format_date(Some(1_795_550_400), Language::Es, -180);
-    assert_eq!(formatted, "24-nov, 05:00 p. m.");
+    assert_eq!(formatted, "24-nov, 17:00");
 }
 
 #[test]
 fn english_date_uses_the_offset() {
     let formatted = format_date(Some(1_795_521_600), Language::En, -180);
-    assert_eq!(formatted, "Nov 24, 09:00 AM");
+    assert_eq!(formatted, "Nov 24, 09:00");
 }
 
 #[test]

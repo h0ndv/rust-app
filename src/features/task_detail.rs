@@ -12,6 +12,7 @@ use crate::components::{
 };
 use crate::domain::{TASK_STATUS_KEY, TaskStatus, task_status};
 use crate::error::{ErrorKind, UiError};
+use crate::features::settings::confirm_clear;
 use crate::format::{format_date_local, format_grade, format_size, format_stamp};
 use crate::i18n::{Language, resolve_language, t, tn};
 use crate::open::open_in_app;
@@ -172,6 +173,15 @@ impl EditorState {
             comment: self.comment.clone(),
             statement_accepted: self.statement,
         }
+    }
+
+    /// Whether cancelling would lose something the student added here.
+    pub fn has_unsent_work(&self) -> bool {
+        self.form.as_ref().is_some_and(|form| {
+            self.text != form.online_text
+                || !self.comment.trim().is_empty()
+                || self.files != form.existing_files
+        })
     }
 
     /// The restored text was started from a version Moodle no longer has, so
@@ -440,7 +450,7 @@ fn DraftFileLine(
                 Button {
                     size: ButtonSize::Sm,
                     variant: ButtonVariant::Ghost,
-                    class: "text-destructive",
+                    class: "text-destructive-foreground",
                     disabled: busy,
                     aria_label: label,
                     onclick: move |_| on_delete.call(removed.clone()),
@@ -1395,6 +1405,9 @@ pub fn TaskDetailScreen(id: String) -> Element {
                 return;
             };
             if busy() {
+                return;
+            }
+            if editor.peek().has_unsent_work() && !confirm_clear(&t("taskDetail.cancelConfirm")) {
                 return;
             }
             let api = api.clone();

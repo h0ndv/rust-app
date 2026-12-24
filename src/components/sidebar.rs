@@ -66,11 +66,12 @@ pub fn nav_items() -> [NavItem; 10] {
     ]
 }
 
-/// Course detail belongs to the courses entry, so the rail keeps that item lit
-/// while a course is open.
-fn is_active(current: &Route, target: &Route) -> bool {
+/// A detail screen belongs to the entry of its list, so the rail keeps that
+/// item lit while a course or a task is open.
+pub fn is_active(current: &Route, target: &Route) -> bool {
     match (current, target) {
-        (Route::CourseDetail { .. }, Route::Courses {}) => true,
+        (Route::CourseDetail { .. }, Route::Courses {})
+        | (Route::TaskDetail { .. }, Route::Tasks {}) => true,
         _ => std::mem::discriminant(current) == std::mem::discriminant(target),
     }
 }
@@ -119,7 +120,10 @@ pub fn Sidebar(collapsed: bool, current: Route, on_toggle: EventHandler<()>) -> 
                 }
                 for item in nav_items() {
                     Link {
-                        key: "{item.label_key}",
+                        // `Link` also writes `aria-current`, from the exact address, and
+                        // clears ours when a list becomes its detail. A new key makes a
+                        // new element, where ours is the only value written.
+                        key: "{item.label_key}-{current == item.route}",
                         class: if is_active(&current, &item.route) {
                             "flex h-8 items-center gap-2 rounded-md bg-sidebar-accent px-2 text-sm font-medium text-sidebar-accent-foreground"
                         } else {

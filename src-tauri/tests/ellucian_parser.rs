@@ -21,6 +21,8 @@ fn event_brings_day_time_room_and_instructor() {
     assert_eq!(event.day_of_week, 5, "Friday");
     assert_eq!(event.start_time, "19:21");
     assert_eq!(event.end_time, "20:00");
+    assert_eq!(event.starts_on.as_deref(), Some("2026-08-10"));
+    assert_eq!(event.ends_on.as_deref(), Some("2026-12-31"));
     assert_eq!(event.room.as_deref(), Some("Sala 401"));
     assert_eq!(event.building.as_deref(), Some("Dieciocho N° 1191"));
     assert_eq!(

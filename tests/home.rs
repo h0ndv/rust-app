@@ -4,8 +4,9 @@ mod common;
 
 use contracts::{AgendaDayDto, DashboardDto, ResourceDto, ScheduleEventDto, TaskDto};
 use dioxus::prelude::*;
-use rust_app_ui::features::home::HomeSections;
+use rust_app_ui::features::home::{HomeSections, class_route, resource_route, task_route};
 use rust_app_ui::i18n::Language;
+use rust_app_ui::router::Route;
 
 fn task(id: &str, title: &str, due_at: Option<i64>) -> TaskDto {
     TaskDto {
@@ -184,11 +185,11 @@ fn task_rows_show_the_title_course_and_date() {
     assert!(html.contains("Lab 1"), "html was {html}");
     assert!(html.contains("Essay 2"), "html was {html}");
     assert!(
-        html.contains("Data Mining · Nov 24, 12:00 PM"),
+        html.contains("Data Mining · Nov 24, 12:00"),
         "html was {html}"
     );
     assert_eq!(
-        html.matches("Data Mining · Nov 24, 12:00 PM").count(),
+        html.matches("Data Mining · Nov 24, 12:00").count(),
         2,
         "html was {html}"
     );
@@ -240,4 +241,31 @@ fn the_empty_note_follows_the_locale() {
         html.contains("Todavía no hay datos. Sincroniza para traer los ramos y las tareas."),
         "html was {html}"
     );
+}
+
+#[test]
+fn every_row_has_a_destination() {
+    let course = |focus: Option<&str>| {
+        Some(Route::CourseDetail {
+            group_id: "g1".into(),
+            focus: focus.map(str::to_string),
+        })
+    };
+    let mut quiz = task("quiz:7", "Control", None);
+    quiz.group_id = Some("g1".into());
+    let mut class = event("c1", "Calculo", "08:30", "09:50", None);
+    class.group_id = Some("g1".into());
+    let mut file = resource("f1", "Guia");
+    file.group_id = Some("g1".into());
+
+    assert_eq!(
+        task_route(&task("assign:7", "Lab", None)),
+        Some(Route::TaskDetail {
+            id: "assign:7".into()
+        })
+    );
+    assert_eq!(task_route(&quiz), course(Some("quiz:7")));
+    assert_eq!(class_route(&class), course(None));
+    assert_eq!(resource_route(&file), course(Some("f1")));
+    assert_eq!(resource_route(&resource("f2", "Suelto")), None);
 }

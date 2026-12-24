@@ -97,7 +97,7 @@ fn rows_show_the_title_course_date_and_new_badge() {
         2,
         "html was {html}"
     );
-    assert!(html.contains("Nov 24, 12:00 PM"), "html was {html}");
+    assert!(html.contains("Nov 24, 12:00"), "html was {html}");
     assert_eq!(html.matches(">New<").count(), 1, "html was {html}");
 }
 

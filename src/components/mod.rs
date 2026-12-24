@@ -1,5 +1,6 @@
 pub mod language_select;
 pub mod primitives;
+pub mod row_link;
 pub mod screen;
 pub mod shell;
 pub mod sidebar;
@@ -11,6 +12,7 @@ pub use primitives::{
     InputKind, Orientation, Progress, Select, SelectOption, Separator, SkipLink, Spinner, TextArea,
     TextInput,
 };
+pub use row_link::{RowLink, SourceLink};
 pub use screen::{EmptyNote, ErrorNote, Loading, Screen};
 pub use shell::{
     AppShell, ConnectionBanner, RecoveryBanner, SessionBanner, SyncBadge, SyncErrorList,

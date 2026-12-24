@@ -30,7 +30,7 @@ fn ComponentLine(component: GradeComponentDto, child: bool, language: Language) 
         .unwrap_or_else(|| "—".into());
     let grade = component_grade(&component, language);
     let grade_class = if is_failing(&component) {
-        "py-1.5 text-right font-semibold tabular-nums text-destructive"
+        "py-1.5 text-right font-semibold tabular-nums text-destructive-foreground"
     } else if component.grade.is_none() && component.grade_text.is_none() {
         "py-1.5 text-right tabular-nums text-muted-foreground"
     } else {

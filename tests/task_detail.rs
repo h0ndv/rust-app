@@ -1120,6 +1120,31 @@ fn begin_seeds_the_editor_from_the_local_draft() {
 }
 
 #[test]
+fn cancelling_only_asks_when_something_would_be_lost() {
+    let mut editor = EditorState::default();
+    assert!(!editor.has_unsent_work());
+
+    editor.begin(editable_form(), None);
+    assert!(!editor.has_unsent_work());
+
+    editor.comment = "  ".into();
+    assert!(!editor.has_unsent_work());
+    editor.comment = "Nota".into();
+    assert!(editor.has_unsent_work());
+
+    editor.begin(editable_form(), None);
+    editor.text.push_str(" y algo más");
+    assert!(editor.has_unsent_work());
+
+    editor.begin(editable_form(), None);
+    editor.uploaded(SubmissionFileDto {
+        name: "nuevo.pdf".into(),
+        ..Default::default()
+    });
+    assert!(editor.has_unsent_work());
+}
+
+#[test]
 fn an_untouched_editor_has_nothing_to_save() {
     let mut editor = EditorState::default();
     editor.begin(editable_form(), None);

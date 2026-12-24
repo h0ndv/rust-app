@@ -3,9 +3,11 @@ use dioxus::prelude::*;
 
 use crate::api::Api;
 use crate::components::primitives::{Button, ButtonSize, ButtonVariant};
-use crate::components::{EmptyNote, ErrorNote, Loading, Screen};
+use crate::components::{EmptyNote, ErrorNote, Loading, Screen, SourceLink};
 use crate::domain::{ITEM_KIND_KEY, ItemKind, item_kind};
-use crate::i18n::t;
+use crate::format::format_date_local;
+use crate::i18n::{resolve_language, t};
+use crate::open::open_in_app;
 use crate::router::Route;
 use crate::state::{spawn_future, use_app};
 
@@ -44,17 +46,36 @@ pub async fn mark_read(api: &Api, item: &NewsItemDto) -> bool {
     api.acknowledge(news_kind(item), &item.id).await.is_ok()
 }
 
+/// When it happened, or when it is due: the date of an activity is its
+/// deadline, not the day it was published.
+pub fn news_date(item: &NewsItemDto) -> Option<String> {
+    let language = resolve_language(&rust_i18n::locale());
+    let date = format_date_local(Some(item.published_at?), language);
+
+    Some(match item_kind(Some(&item.kind)) {
+        Some(ItemKind::Activity) => t("news.due").replace("%{date}", &date),
+        _ => date,
+    })
+}
+
 #[component]
 pub fn NewsItemBody(
     item: NewsItemDto,
     #[props(default)] link: Option<Route>,
     #[props(default)] busy: bool,
+    #[props(default)] on_open: EventHandler<String>,
     on_acknowledge: EventHandler<NewsItemDto>,
 ) -> Element {
     let kind = item_kind(Some(&item.kind)).unwrap_or(ItemKind::Other);
     let label = t(ITEM_KIND_KEY[kind as usize]);
     let title = item.title.clone();
-    let course = item.course.clone();
+    let url = item.url.clone();
+    let details = [item.course.clone(), news_date(&item)]
+        .into_iter()
+        .flatten()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
     let body = item.body.clone();
     let acknowledge = item.clone();
 
@@ -65,7 +86,9 @@ pub fn NewsItemBody(
                     "{label}"
                 }
                 span { class: "text-sm font-medium",
-                    if let Some(route) = link {
+                    if let Some(url) = url {
+                        SourceLink { url, title, on_open }
+                    } else if let Some(route) = link {
                         Link {
                             to: route,
                             title: t("common.openCourse"),
@@ -77,8 +100,8 @@ pub fn NewsItemBody(
                     }
                 }
             }
-            if let Some(course) = course.filter(|course| !course.is_empty()) {
-                span { class: "text-xs text-muted-foreground", "{course}" }
+            if !details.is_empty() {
+                span { class: "text-xs text-muted-foreground", "{details}" }
             }
             if !body.is_empty() {
                 p { class: "text-sm text-muted-foreground", "{body}" }
@@ -101,6 +124,7 @@ pub fn NewsItemBody(
 pub fn NewsView(
     items: Vec<NewsItemDto>,
     #[props(default)] busy: Option<String>,
+    #[props(default)] on_open: EventHandler<String>,
     on_acknowledge: EventHandler<NewsItemDto>,
 ) -> Element {
     if items.is_empty() {
@@ -117,6 +141,7 @@ pub fn NewsView(
                     busy: busy.as_deref() == Some(item.id.as_str()),
                     link: item.group_id.is_some().then(|| news_route(&item)),
                     item,
+                    on_open,
                     on_acknowledge,
                 }
             }
@@ -154,9 +179,21 @@ pub fn NewsScreen() -> Element {
         }
     };
 
+    let on_open = {
+        let api = app.api.clone();
+        let toasts = app.toasts.clone();
+        move |url: String| {
+            let api = api.clone();
+            let toasts = toasts.clone();
+            spawn_future(async move {
+                open_in_app(&api, &toasts, &url).await;
+            });
+        }
+    };
+
     let body = match news.cloned() {
         Some(Ok(items)) => rsx! {
-            NewsView { items, busy: busy(), on_acknowledge }
+            NewsView { items, busy: busy(), on_open, on_acknowledge }
         },
         Some(Err(error)) => {
             rsx! { ErrorNote { kind: error.kind, on_retry: move |_| news.restart() } }

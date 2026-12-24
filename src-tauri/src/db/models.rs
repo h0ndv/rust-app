@@ -145,6 +145,8 @@ pub struct ScheduleEvent {
     pub instructor: Option<String>,
     pub term: Option<String>,
     pub raw_json: Option<String>,
+    pub starts_on: Option<String>,
+    pub ends_on: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]

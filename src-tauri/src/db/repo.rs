@@ -253,11 +253,13 @@ impl Repo {
                     c.banner_crn,
                     (SELECT MIN(a.due_at) FROM activities a
                       WHERE a.course_id = c.id AND a.archived_at IS NULL AND a.due_at > ?
+                        AND a.modtype IN ('assign', 'quiz')
                         AND COALESCE(a.submitted, 0) = 0 AND COALESCE(a.graded, 0) = 0)
                         AS next_due_at,
                     (SELECT COUNT(*) FROM activities a
                       WHERE a.course_id = c.id AND a.archived_at IS NULL
-                        AND COALESCE(a.submitted, 0) = 0 AND COALESCE(a.graded, 0) = 0)
+                        AND a.modtype IN ('assign', 'quiz')
+                        AND a.status IN ('overdue', 'pending', 'atrasada', 'pendiente'))
                         AS pending_tasks
              FROM courses c
              WHERE c.group_id = ?
@@ -685,8 +687,8 @@ impl Repo {
         sqlx::query(
             "INSERT INTO schedule_events (
                 id, course_id, title, day_of_week, start_time, end_time, room,
-                building, instructor, term, raw_json
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                building, instructor, term, raw_json, starts_on, ends_on
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(id) DO UPDATE SET
                 course_id = excluded.course_id,
                 title = excluded.title,
@@ -697,7 +699,9 @@ impl Repo {
                 building = excluded.building,
                 instructor = excluded.instructor,
                 term = excluded.term,
-                raw_json = excluded.raw_json",
+                raw_json = excluded.raw_json,
+                starts_on = excluded.starts_on,
+                ends_on = excluded.ends_on",
         )
         .bind(&event.id)
         .bind(&event.course_id)
@@ -710,6 +714,8 @@ impl Repo {
         .bind(&event.instructor)
         .bind(&event.term)
         .bind(&event.raw_json)
+        .bind(&event.starts_on)
+        .bind(&event.ends_on)
         .execute(&self.pool)
         .await
         .map_err(|e| AppError::Internal(format!("could not save block {}: {e}", event.id)))

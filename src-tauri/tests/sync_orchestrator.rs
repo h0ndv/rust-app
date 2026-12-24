@@ -247,6 +247,8 @@ impl EllucianSource for FakeEllucian {
             room: Some("Sala 401".into()),
             building: Some("Dieciocho N° 1191".into()),
             instructor: Some("DOCENTE UNO DOS".into()),
+            starts_on: Some("2026-08-10".into()),
+            ends_on: Some("2026-12-31".into()),
         }])
     }
 }

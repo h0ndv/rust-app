@@ -114,9 +114,9 @@ fn LoginStep(source: Source, status: StepStatus, stalled: bool) -> Element {
         li { class: "flex items-center gap-3 text-sm", "data-status": state,
             span { class: "flex size-5 items-center justify-center",
                 if stalled || status == StepStatus::Failed {
-                    {icons::x("size-4 text-destructive")}
+                    {icons::x("size-4 text-destructive-foreground")}
                 } else if status == StepStatus::Done {
-                    {icons::check("size-4 text-emerald-600")}
+                    {icons::check("size-4 text-success-foreground")}
                 } else if status == StepStatus::Active {
                     {icons::loader("size-4 animate-spin text-muted-foreground")}
                 } else {

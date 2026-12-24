@@ -16,7 +16,7 @@ _version: 2
 'common.open':
   es: 'Abrir'
 'common.openCourse':
-  es: 'Abrir curso'
+  es: 'Abrir ramo'
 'common.save':
   es: 'Guardar'
 'common.retry':
@@ -196,11 +196,13 @@ _version: 2
 'courses.section':
   es: 'Sección'
 'courses.pending':
-  es: '%{count} pendientes'
+  es: '%{count} por entregar'
 'courses.pending.one':
-  es: '%{count} pendiente'
+  es: '%{count} por entregar'
 'courses.pending.other':
-  es: '%{count} pendientes'
+  es: '%{count} por entregar'
+'courses.nextDue':
+  es: 'Próxima entrega: %{date}'
 'courses.viewDetail':
   es: 'Ver detalle'
 'courseDetail.fallback':
@@ -211,8 +213,6 @@ _version: 2
   es: 'Secciones'
 'courseDetail.noSection':
   es: 'Sin sección'
-'courseDetail.noTeacher':
-  es: 'Sin profesor'
 'courseDetail.tasks':
   es: 'Tareas'
 'courseDetail.noTasks':
@@ -222,7 +222,7 @@ _version: 2
 'courseDetail.resources':
   es: 'Recursos'
 'courseDetail.noResources':
-  es: 'Sin recursos descargados.'
+  es: 'Sin recursos.'
 'courseDetail.preview':
   es: 'Vista previa'
 'courseDetail.grades':
@@ -320,9 +320,11 @@ _version: 2
 'taskDetail.openAt':
   es: 'Apertura'
 'taskDetail.dueAt':
-  es: 'Cierre'
+  es: 'Fecha de entrega'
 'taskDetail.cutoffAt':
-  es: 'Corte'
+  es: 'Fecha límite'
+'taskDetail.cancelConfirm':
+  es: '¿Descartar lo que agregaste aquí? Se perderán el texto, el comentario y los archivos nuevos. Lo que Moodle ya recibió no cambia.'
 'taskDetail.editSubmission':
   es: 'Editar entrega'
 'taskDetail.updateSubmission':
@@ -473,8 +475,10 @@ _version: 2
   es: 'Novedades'
 'news.subtitle':
   es: 'Anuncios de los foros y recursos que no has abierto.'
+'news.due':
+  es: 'Entrega: %{date}'
 'news.empty':
-  es: 'Sin novedades. Ningún curso publicó anuncios nuevos ni dejó recursos sin abrir.'
+  es: 'Sin novedades. Ningún ramo publicó anuncios nuevos ni dejó recursos sin abrir.'
 'notifications.title':
   es: 'Trabajo pendiente'
 'notifications.overdue':

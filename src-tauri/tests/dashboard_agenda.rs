@@ -92,3 +92,22 @@ fn classes_keep_the_start_time_order() {
         .collect();
     assert_eq!(starts, vec!["08:30", "12:00", "18:00"]);
 }
+
+#[test]
+fn a_class_leaves_the_agenda_after_its_last_day() {
+    let today = NaiveDate::from_ymd_opt(2026, 12, 31).expect("a date");
+    let mut last = class("last", 4, "08:30");
+    last.ends_on = Some("2026-12-31".into());
+    let mut over = class("over", 5, "08:30");
+    over.ends_on = Some("2026-12-31".into());
+    let mut upcoming = class("upcoming", 6, "08:30");
+    upcoming.starts_on = Some("2027-03-08".into());
+
+    let agenda = build_agenda(&[], &[last, over, upcoming], today);
+
+    let shown: Vec<&str> = agenda
+        .iter()
+        .flat_map(|day| day.classes.iter().map(|class| class.id.as_str()))
+        .collect();
+    assert_eq!(shown, vec!["last"]);
+}

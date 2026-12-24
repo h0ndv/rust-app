@@ -1,4 +1,4 @@
-use chrono::{DateTime, FixedOffset, Locale, NaiveDate, Timelike};
+use chrono::{DateTime, FixedOffset, Locale, NaiveDate};
 
 use crate::i18n::{Language, t};
 
@@ -11,14 +11,12 @@ fn chrono_locale(locale: Language) -> Locale {
     }
 }
 
-/// Mirrors `Intl.DateTimeFormat` with day, short month, hour and minute:
-/// English keeps the month first and Spanish keeps the day first, both in
-/// 12-hour time. Spanish omits `%p` because chrono's es_CL data has no AM/PM
-/// strings; `format_date` appends the marker from the local hour.
+/// English keeps the month first and Spanish the day first. Both use the
+/// 24-hour clock, like the schedule and the sources.
 fn date_pattern(locale: Language) -> &'static str {
     match locale {
-        Language::En => "%b %d, %I:%M %p",
-        Language::Es => "%d-%b, %I:%M",
+        Language::En => "%b %d, %H:%M",
+        Language::Es => "%d-%b, %H:%M",
     }
 }
 
@@ -38,18 +36,9 @@ pub fn format_date(epoch: Option<i64>, locale: Language, offset_minutes: i32) ->
         return t("common.noDate");
     };
 
-    let local = utc.with_timezone(&offset);
-    let formatted = local
+    utc.with_timezone(&offset)
         .format_localized(date_pattern(locale), chrono_locale(locale))
-        .to_string();
-
-    match locale {
-        Language::En => formatted,
-        Language::Es => {
-            let marker = if local.hour() < 12 { "a. m." } else { "p. m." };
-            format!("{formatted} {marker}")
-        }
-    }
+        .to_string()
 }
 
 #[cfg(target_arch = "wasm32")]

@@ -10,9 +10,13 @@ use crate::format::format_stamp;
 use crate::i18n::{Language, resolve_language, t};
 use crate::net::use_online;
 use crate::router::Route;
+use crate::shortcut::use_search_shortcut;
 use crate::state::{
     SessionHandle, SyncController, use_due_notifications, use_session, use_sync_controller,
 };
+
+/// The box of the search screen; the shortcut and the screen share it.
+pub const SEARCH_INPUT: &str = "search-input";
 
 #[component]
 pub fn AppShell() -> Element {
@@ -33,7 +37,18 @@ pub fn AppShell() -> Element {
     let online = use_online();
     let screen = current.to_string();
     let screen = screen.split('?').next().unwrap_or("/").to_string();
-    use_effect(use_reactive((&screen,), move |_| focus_main_content()));
+    use_effect(use_reactive((&screen,), move |(screen,)| {
+        focus_screen(&screen)
+    }));
+
+    let navigator = use_navigator();
+    let mut search_requests = use_signal(|| 0u32);
+    use_search_shortcut(SEARCH_INPUT, move || search_requests += 1);
+    use_effect(move || {
+        if search_requests() > 0 {
+            navigator.push(Route::Search { q: None });
+        }
+    });
 
     let running = view.state == SyncState::Running;
     let language = resolve_language(&rust_i18n::locale());
@@ -65,7 +80,11 @@ pub fn AppShell() -> Element {
                     "ml-64 flex min-h-svh flex-col transition-[margin] duration-200"
                 },
                 header { class: "flex h-14 items-center gap-3 border-b border-border px-4",
-                    SyncBadge { state: view.state, progress: view.progress }
+                    SyncBadge {
+                        state: view.state,
+                        progress: view.progress,
+                        session: session.clone(),
+                    }
                     if running {
                         div { class: "flex items-center gap-2",
                             Progress { value: view.progress, class: "w-24" }
@@ -113,24 +132,29 @@ pub fn AppShell() -> Element {
 }
 
 /// Moves the focus to the content region after a screen change, so a keyboard
-/// or screen-reader user lands on the new page instead of the old link.
+/// or screen-reader user lands on the new page instead of the old link. The
+/// search screen starts in its box, ready to type.
 #[cfg(target_arch = "wasm32")]
-fn focus_main_content() {
+fn focus_screen(screen: &str) {
     use js_sys::wasm_bindgen::JsCast;
 
-    let Some(main) = web_sys::window()
-        .and_then(|window| window.document())
-        .and_then(|document| document.get_element_by_id("main-content"))
-        .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
-    else {
+    let Some(document) = web_sys::window().and_then(|window| window.document()) else {
         return;
     };
+    let search = (screen == "/buscar")
+        .then(|| document.get_element_by_id(SEARCH_INPUT))
+        .flatten();
+    let target = search
+        .or_else(|| document.get_element_by_id("main-content"))
+        .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok());
 
-    let _ = main.focus();
+    if let Some(target) = target {
+        let _ = target.focus();
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn focus_main_content() {}
+fn focus_screen(_screen: &str) {}
 
 /// The clock alone reads as today, so an older run carries its date.
 pub fn update_time(
@@ -147,15 +171,28 @@ pub fn update_time(
     }
 }
 
+/// Data from the last sync is not "up to date" while a source has no session:
+/// nothing can refresh it. A running or failed sync says more, so it wins.
+pub fn sync_status_key(state: SyncState, session: Option<&SessionState>) -> &'static str {
+    match (state, session) {
+        (SyncState::Running, _) => "shell.syncStatus.running",
+        (SyncState::Failed, _) => "shell.syncStatus.failed",
+        (_, Some(SessionState::Disconnected)) => "session.disconnectedTitle",
+        (_, Some(SessionState::Expired(_))) => "session.expiredTitle",
+        (_, Some(SessionState::Partial)) => "session.partialTitle",
+        (SyncState::Idle, _) => "shell.notSynced",
+        (SyncState::Ok, _) => "shell.syncStatus.ok",
+        (SyncState::Partial, _) => "shell.syncStatus.partial",
+    }
+}
+
 #[component]
-pub fn SyncBadge(state: SyncState, progress: u8) -> Element {
-    let label = match state {
-        SyncState::Idle => t("shell.notSynced"),
-        SyncState::Running => t("shell.syncStatus.running"),
-        SyncState::Ok => t("shell.syncStatus.ok"),
-        SyncState::Partial => t("shell.syncStatus.partial"),
-        SyncState::Failed => t("shell.syncStatus.failed"),
-    };
+pub fn SyncBadge(
+    state: SyncState,
+    progress: u8,
+    #[props(default)] session: Option<SessionState>,
+) -> Element {
+    let label = t(sync_status_key(state, session.as_ref()));
     let variant = if state == SyncState::Running {
         BadgeVariant::Secondary
     } else {

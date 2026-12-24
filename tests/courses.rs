@@ -81,33 +81,19 @@ fn cards_show_the_code_name_and_each_section() {
     assert!(html.contains("Ana Perez"), "html was {html}");
     assert!(html.contains(">1<"), "html was {html}");
     assert!(html.contains(">Section<"), "html was {html}");
-    assert!(html.contains("Mineria Virtual"), "html was {html}");
 }
 
 #[test]
-fn pending_work_uses_the_plural_and_the_due_date() {
+fn a_section_shows_its_work_to_hand_in_and_the_next_date() {
     let html = common::with_locale(Language::En, || render(vec![group()]));
 
-    assert!(html.contains("3 pending tasks"), "html was {html}");
-    assert!(html.contains("Nov 24, 12:00 PM"), "html was {html}");
-    assert!(!html.contains("0 pending"), "html was {html}");
+    assert!(html.contains("3 to hand in"), "html was {html}");
+    assert!(html.contains("Next due Nov 24, 12:00"), "html was {html}");
+    assert!(!html.contains("0 to hand in"), "html was {html}");
 }
 
 #[test]
-fn a_single_pending_task_uses_the_singular_form() {
-    let html = common::with_locale(Language::En, || {
-        render(vec![CourseGroupDto {
-            sections: vec![section("s1", Some("1"), None, "Mineria - 1", 1, None)],
-            ..group()
-        }])
-    });
-
-    assert!(html.contains("1 pending task"), "html was {html}");
-    assert!(!html.contains("1 pending tasks"), "html was {html}");
-}
-
-#[test]
-fn a_missing_teacher_falls_back_to_the_section_fullname() {
+fn a_missing_teacher_is_not_replaced_by_another_name() {
     let html = common::with_locale(Language::En, || {
         render(vec![CourseGroupDto {
             sections: vec![section("s1", Some("2"), None, "Mineria Virtual", 0, None)],
@@ -116,7 +102,7 @@ fn a_missing_teacher_falls_back_to_the_section_fullname() {
     });
 
     assert!(html.contains(">2<"), "html was {html}");
-    assert!(html.contains("Mineria Virtual"), "html was {html}");
+    assert!(!html.contains("Mineria Virtual"), "html was {html}");
 }
 
 #[test]

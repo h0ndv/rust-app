@@ -152,7 +152,7 @@ fn ToastCard(toast: Toast, store: ToastStore) -> Element {
         ToastKind::Info => icons::circle("size-4 text-info"),
         ToastKind::Success => icons::check("size-4 text-success"),
         ToastKind::Warning => icons::circle("size-4 text-warning"),
-        ToastKind::Error => icons::x("size-4 text-destructive"),
+        ToastKind::Error => icons::x("size-4 text-destructive-foreground"),
     };
 
     rsx! {

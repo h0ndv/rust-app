@@ -26,16 +26,18 @@ pub fn course_route(group_id: &str) -> Route {
 fn SectionLine(section: CourseSectionDto) -> Element {
     let language = active_language();
     let label = section.section.unwrap_or_else(|| t("courses.section"));
-    let teacher = section.teacher.unwrap_or(section.fullname);
+    let teacher = section.teacher.filter(|teacher| !teacher.is_empty());
     let pending = (section.pending_tasks > 0).then(|| tn("courses.pending", section.pending_tasks));
-    let due = section
-        .next_due_at
-        .map(|due_at| format_date_local(Some(due_at), language));
+    let due = section.next_due_at.map(|due_at| {
+        t("courses.nextDue").replace("%{date}", &format_date_local(Some(due_at), language))
+    });
 
     rsx! {
         li { class: "flex flex-wrap items-center gap-2 text-sm",
             span { class: "rounded bg-muted px-2 py-0.5 text-xs font-medium", "{label}" }
-            span { class: "min-w-0 flex-1 truncate text-muted-foreground", "{teacher}" }
+            if let Some(teacher) = teacher {
+                span { class: "min-w-0 flex-1 truncate text-muted-foreground", "{teacher}" }
+            }
             if let Some(pending) = pending {
                 span { class: "text-xs text-muted-foreground", "{pending}" }
             }

@@ -34,6 +34,7 @@ fn hit(kind: &str) -> SearchHitDto {
         body: String::new(),
         group_id: Some("g1".into()),
         course: None,
+        url: None,
     }
 }
 
@@ -50,9 +51,16 @@ fn results(items: Vec<SearchHitDto>) -> SearchResultsDto {
     }
 }
 
+#[component]
+fn ResultsHarness(results: SearchResultsDto) -> Element {
+    rsx! {
+        SearchResultsView { results }
+    }
+}
+
 fn render_results(data: SearchResultsDto) -> String {
     dioxus_ssr::render_element(rsx! {
-        SearchResultsView { results: data }
+        ResultsHarness { results: data }
     })
 }
 
@@ -620,4 +628,18 @@ fn an_empty_submission_does_not_fetch() {
             "html was {html}"
         );
     });
+}
+
+#[test]
+fn an_announcement_with_an_address_opens_on_its_source() {
+    let mut item = hit("announcement");
+    item.url = Some("https://example.test/discuss.php?d=1".into());
+
+    let html = common::with_locale(Language::En, || render_routed(results(vec![item])));
+
+    assert!(html.contains("title=\"Open in Moodle\""), "html was {html}");
+    assert!(
+        !html.contains("href="),
+        "the course has no announcements: {html}"
+    );
 }

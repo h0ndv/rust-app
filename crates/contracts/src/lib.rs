@@ -138,6 +138,8 @@ pub struct TaskDto {
     pub course_section: Option<String>,
     #[serde(default)]
     pub course_shortname: Option<String>,
+    #[serde(default)]
+    pub group_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -339,6 +341,8 @@ pub struct ResourceDto {
     pub url: String,
     pub is_new: bool,
     pub downloaded: bool,
+    #[serde(default)]
+    pub group_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -360,6 +364,13 @@ pub struct ScheduleEventDto {
     pub room: Option<String>,
     pub building: Option<String>,
     pub instructor: Option<String>,
+    #[serde(default)]
+    pub group_id: Option<String>,
+    /// First and last local day of the weekly block, as `YYYY-MM-DD`.
+    #[serde(default)]
+    pub starts_on: Option<String>,
+    #[serde(default)]
+    pub ends_on: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -371,6 +382,9 @@ pub struct NewsItemDto {
     pub published_at: Option<i64>,
     pub kind: String,
     pub group_id: Option<String>,
+    /// The original on the source; only announcements carry it.
+    #[serde(default)]
+    pub url: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -440,6 +454,9 @@ pub struct SearchHitDto {
     pub body: String,
     pub group_id: Option<String>,
     pub course: Option<String>,
+    /// The original on the source; only announcements carry it.
+    #[serde(default)]
+    pub url: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

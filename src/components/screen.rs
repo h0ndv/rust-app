@@ -50,7 +50,7 @@ pub fn ErrorNote(kind: ErrorKind, #[props(default)] on_retry: Option<EventHandle
     rsx! {
         div {
             role: "alert",
-            class: "flex flex-wrap items-center gap-3 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive",
+            class: "flex flex-wrap items-center gap-3 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive-foreground",
             span { class: "min-w-0 flex-1", "{message}" }
             if let Some(on_retry) = on_retry {
                 Button {

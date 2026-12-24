@@ -263,7 +263,9 @@ fields returns `400` with an empty body.
 ```
 
 `startOn` carries the first date plus the start time; `endOn` carries the term end plus
-the end time. Only the time-of-day is used. `lastName` can hold two surnames separated
+the end time. The dates limit the weekly block: every block, `reportingAcademicPeriod.endOn`
+and Moodle's `enddate` give 31 December for the whole term, not the last day of classes.
+`lastName` can hold two surnames separated
 by `;`.
 
 **The dashboard card "Horario Semanal" is locked and never loads.** The underlying

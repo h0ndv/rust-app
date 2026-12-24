@@ -2,12 +2,13 @@ use contracts::{SearchHitDto, SearchResultsDto};
 use dioxus::prelude::*;
 
 use crate::components::primitives::{Button, ButtonSize, ButtonVariant, TextInput};
-use crate::components::{EmptyNote, ErrorNote, Loading, Screen};
+use crate::components::shell::SEARCH_INPUT;
+use crate::components::{EmptyNote, ErrorNote, Loading, Screen, SourceLink};
 use crate::domain::{ITEM_KIND_KEY, ItemKind, item_kind};
 use crate::i18n::t;
+use crate::open::open_in_app;
 use crate::router::Route;
-use crate::shortcut::use_search_shortcut;
-use crate::state::use_app;
+use crate::state::{spawn_future, use_app};
 
 pub use crate::shortcut::is_search_shortcut;
 
@@ -102,12 +103,13 @@ fn no_results(query: &str) -> String {
 }
 
 #[component]
-fn SearchHit(hit: SearchHitDto) -> Element {
+fn SearchHit(hit: SearchHitDto, on_open: EventHandler<String>) -> Element {
     let kind = item_kind(Some(&hit.kind)).unwrap_or(ItemKind::Other);
     let label = t(ITEM_KIND_KEY[kind as usize]);
     let title = hit.title.clone();
     let body = hit.body.clone();
     let course = hit.course.clone();
+    let url = hit.url.clone();
     let link = hit.group_id.is_some().then(|| search_route(&hit));
 
     rsx! {
@@ -117,7 +119,9 @@ fn SearchHit(hit: SearchHitDto) -> Element {
                     "{label}"
                 }
                 span { class: "text-sm font-medium",
-                    if let Some(route) = link {
+                    if let Some(url) = url {
+                        SourceLink { url, title, on_open }
+                    } else if let Some(route) = link {
                         Link {
                             to: route,
                             title: t("common.openCourse"),
@@ -143,6 +147,7 @@ fn SearchHit(hit: SearchHitDto) -> Element {
 pub fn SearchResultsView(
     results: SearchResultsDto,
     #[props(default)] filter: SearchFilter,
+    #[props(default)] on_open: EventHandler<String>,
 ) -> Element {
     let items = filter_hits(results.items, filter);
 
@@ -155,7 +160,7 @@ pub fn SearchResultsView(
     rsx! {
         ul { class: "flex flex-col divide-y divide-border rounded-lg border border-border",
             for hit in items {
-                SearchHit { key: "{hit.kind}-{hit.id}", hit }
+                SearchHit { key: "{hit.kind}-{hit.id}", hit, on_open }
             }
         }
     }
@@ -223,7 +228,6 @@ pub fn SearchScreen(q: Option<String>) -> Element {
     let mut input = use_signal(|| start.clone());
     let mut query = use_signal(|| start.clone());
     let mut filter = use_signal(SearchFilter::default);
-    use_search_shortcut("search-input");
 
     // The router reuses the scope between two `/buscar?q=` URLs, so the prop
     // has to reach the signals or the list would show the previous query. The
@@ -267,6 +271,18 @@ pub fn SearchScreen(q: Option<String>) -> Element {
         push_search_route(&cleaned);
     };
 
+    let on_open = {
+        let api = app.api.clone();
+        let toasts = app.toasts.clone();
+        move |url: String| {
+            let api = api.clone();
+            let toasts = toasts.clone();
+            spawn_future(async move {
+                open_in_app(&api, &toasts, &url).await;
+            });
+        }
+    };
+
     let body = if query().is_empty() {
         let recents = match recent.cloned() {
             Some(Ok(items)) => items,
@@ -287,7 +303,9 @@ pub fn SearchScreen(q: Option<String>) -> Element {
         rsx! { Loading {} }
     } else {
         match results.cloned() {
-            Some(Some(Ok(results))) => rsx! { SearchResultsView { results, filter: filter() } },
+            Some(Some(Ok(results))) => {
+                rsx! { SearchResultsView { results, filter: filter(), on_open } }
+            }
             Some(Some(Err(error))) => {
                 rsx! { ErrorNote { kind: error.kind, on_retry: move |_| results.restart() } }
             }
@@ -304,7 +322,7 @@ pub fn SearchScreen(q: Option<String>) -> Element {
                     submit(input());
                 },
                 TextInput {
-                    id: "search-input",
+                    id: SEARCH_INPUT,
                     class: "flex-1",
                     placeholder: t("search.placeholder"),
                     aria_label: t("search.title"),

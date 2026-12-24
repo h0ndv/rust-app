@@ -121,12 +121,12 @@ fn render(detail: CourseDetailDto, focus: Option<&str>) -> String {
 }
 
 #[test]
-fn sections_show_their_label_and_teacher_or_the_fallbacks() {
+fn sections_show_their_label_and_the_teacher_when_known() {
     let html = common::with_locale(Language::En, || render(detail(), None));
 
     assert!(html.contains("Sections"), "html was {html}");
     assert!(html.contains("1 · Ana Perez"), "html was {html}");
-    assert!(html.contains("No section · No teacher"), "html was {html}");
+    assert!(html.contains(">No section<"), "html was {html}");
 }
 
 #[test]
@@ -137,7 +137,7 @@ fn tasks_show_the_name_new_badge_status_and_date() {
     assert!(html.contains("Laboratorio 1"), "html was {html}");
     assert!(html.contains("New"), "html was {html}");
     assert!(html.contains("Pending"), "html was {html}");
-    assert!(html.contains("Nov 24, 12:00 PM"), "html was {html}");
+    assert!(html.contains("Nov 24, 12:00"), "html was {html}");
     assert!(html.contains("Lectura"), "html was {html}");
 }
 
@@ -227,7 +227,7 @@ fn empty_lists_use_their_notes() {
 
     for note in [
         "No tasks recorded.",
-        "No resources downloaded.",
+        "No resources.",
         "No grades published.",
         "No schedule blocks.",
     ] {
@@ -261,10 +261,7 @@ fn the_fallbacks_and_the_grade_follow_the_locale() {
     let html = common::with_locale(Language::Es, || render(detail(), None));
 
     assert!(html.contains("Secciones"), "html was {html}");
-    assert!(
-        html.contains("Sin sección · Sin profesor"),
-        "html was {html}"
-    );
+    assert!(html.contains(">Sin sección<"), "html was {html}");
     assert!(html.contains("Notas"), "html was {html}");
     assert!(html.contains("6,5"), "html was {html}");
     assert!(!html.contains("6.5"), "html was {html}");

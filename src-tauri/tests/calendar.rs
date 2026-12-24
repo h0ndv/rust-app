@@ -12,7 +12,7 @@ fn class(id: &str, day: i64, start: &str, end: &str) -> ScheduleEventDto {
         end: Some(end.into()),
         room: Some("Room 101".into()),
         building: Some("North Campus".into()),
-        instructor: None,
+        ..Default::default()
     }
 }
 
@@ -48,6 +48,30 @@ fn the_calendar_has_the_required_envelope() {
     assert!(ics.contains("PRODID:-//rust-app//Calendar//EN\r\n"));
     assert!(ics.ends_with("END:VCALENDAR\r\n"));
     assert!(!ics.replace("\r\n", "").contains('\n'), "bare LF found");
+}
+
+#[test]
+fn a_class_with_dates_stops_on_its_last_day() {
+    let mut dated = class("s1", 4, "08:30", "09:50");
+    dated.ends_on = Some("2026-12-31".into());
+    let ics = calendar_ics(&[], &[dated], monday(), stamp());
+
+    assert!(
+        ics.contains("RRULE:FREQ=WEEKLY;BYDAY=TH;UNTIL=20261231T235900\r\n"),
+        "ics was {ics}"
+    );
+}
+
+#[test]
+fn a_finished_class_is_not_exported_and_a_future_one_waits_for_its_first_week() {
+    let mut finished = class("old", 4, "08:30", "09:50");
+    finished.ends_on = Some("2026-11-25".into());
+    let mut future = class("next", 4, "08:30", "09:50");
+    future.starts_on = Some("2027-03-08".into());
+    let ics = calendar_ics(&[], &[finished, future], monday(), stamp());
+
+    assert!(!ics.contains("UID:schedule-old"), "ics was {ics}");
+    assert!(ics.contains("DTSTART:20270311T083000\r\n"), "ics was {ics}");
 }
 
 #[test]

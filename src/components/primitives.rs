@@ -17,7 +17,7 @@ impl ButtonVariant {
             Self::Primary => "bg-primary text-primary-foreground hover:bg-primary/90",
             Self::Outline => "border border-border bg-background hover:bg-muted",
             Self::Ghost => "hover:bg-muted",
-            Self::Destructive => "bg-destructive text-white hover:bg-destructive/90",
+            Self::Destructive => "bg-destructive text-white hover:bg-red-700",
         }
     }
 }
@@ -247,7 +247,9 @@ impl AlertVariant {
         match self {
             Self::Info => "border-info/40 bg-info/5 text-info-foreground",
             Self::Warning => "border-warning/40 bg-warning/5 text-warning-foreground",
-            Self::Destructive => "border-destructive/40 bg-destructive/5 text-destructive",
+            Self::Destructive => {
+                "border-destructive/40 bg-destructive/5 text-destructive-foreground"
+            }
         }
     }
 }

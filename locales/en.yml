@@ -196,11 +196,13 @@ _version: 2
 'courses.section':
   en: 'Section'
 'courses.pending':
-  en: '%{count} pending tasks'
+  en: '%{count} to hand in'
 'courses.pending.one':
-  en: '%{count} pending task'
+  en: '%{count} to hand in'
 'courses.pending.other':
-  en: '%{count} pending tasks'
+  en: '%{count} to hand in'
+'courses.nextDue':
+  en: 'Next due %{date}'
 'courses.viewDetail':
   en: 'View details'
 'courseDetail.fallback':
@@ -211,8 +213,6 @@ _version: 2
   en: 'Sections'
 'courseDetail.noSection':
   en: 'No section'
-'courseDetail.noTeacher':
-  en: 'No teacher'
 'courseDetail.tasks':
   en: 'Tasks'
 'courseDetail.noTasks':
@@ -222,7 +222,7 @@ _version: 2
 'courseDetail.resources':
   en: 'Resources'
 'courseDetail.noResources':
-  en: 'No resources downloaded.'
+  en: 'No resources.'
 'courseDetail.preview':
   en: 'Preview'
 'courseDetail.grades':
@@ -323,6 +323,8 @@ _version: 2
   en: 'Due'
 'taskDetail.cutoffAt':
   en: 'Cut-off'
+'taskDetail.cancelConfirm':
+  en: 'Discard what you added here? Your text, comment and new files will be lost. What Moodle already received does not change.'
 'taskDetail.editSubmission':
   en: 'Edit submission'
 'taskDetail.updateSubmission':
@@ -473,6 +475,8 @@ _version: 2
   en: 'News'
 'news.subtitle':
   en: 'Forum announcements and resources you have not opened.'
+'news.due':
+  en: 'Due %{date}'
 'news.empty':
   en: 'No news. No course published new announcements or left resources unopened.'
 'notifications.title':

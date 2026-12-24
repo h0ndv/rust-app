@@ -6,6 +6,8 @@ use std::str::FromStr;
 
 use contracts::{RecoveryNoticeDto, SessionState, Source};
 use dioxus::prelude::*;
+use rust_app_ui::components::shell::sync_status_key;
+use rust_app_ui::components::sidebar::is_active;
 use rust_app_ui::components::{
     ConnectionBanner, LanguageSelect, RecoveryBanner, SessionBanner, SyncBadge, SyncErrorList,
 };
@@ -231,4 +233,45 @@ fn the_last_update_carries_its_date_unless_it_was_today() {
         let older = label(now - Duration::days(18));
         assert!(older.starts_with("Dec 05"), "label was {older}");
     });
+}
+
+#[test]
+fn stored_data_is_not_up_to_date_without_a_session() {
+    let key = |state, session: SessionState| sync_status_key(state, Some(&session));
+
+    assert_eq!(
+        key(SyncState::Ok, SessionState::Connected),
+        "shell.syncStatus.ok"
+    );
+    assert_eq!(sync_status_key(SyncState::Ok, None), "shell.syncStatus.ok");
+    assert_eq!(
+        key(SyncState::Ok, SessionState::Disconnected),
+        "session.disconnectedTitle"
+    );
+    assert_eq!(
+        key(SyncState::Ok, SessionState::Expired(Source::Moodle)),
+        "session.expiredTitle"
+    );
+    assert_eq!(
+        key(SyncState::Ok, SessionState::Partial),
+        "session.partialTitle"
+    );
+    assert_eq!(
+        key(SyncState::Running, SessionState::Disconnected),
+        "shell.syncStatus.running"
+    );
+    assert_eq!(
+        key(SyncState::Failed, SessionState::Disconnected),
+        "shell.syncStatus.failed"
+    );
+}
+
+#[test]
+fn a_detail_screen_keeps_its_list_active() {
+    let task = Route::TaskDetail {
+        id: "assign:1".into(),
+    };
+
+    assert!(is_active(&task, &Route::Tasks {}));
+    assert!(!is_active(&task, &Route::Courses {}));
 }

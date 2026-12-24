@@ -8,7 +8,7 @@ use common::FakeTransport;
 use contracts::NewsItemDto;
 use dioxus::prelude::*;
 use rust_app_ui::api::Api;
-use rust_app_ui::features::news::{NewsItemBody, NewsView, mark_read, news_link};
+use rust_app_ui::features::news::{NewsItemBody, NewsView, mark_read, news_date, news_link};
 use rust_app_ui::i18n::Language;
 use serde_json::{Value, json};
 
@@ -21,6 +21,7 @@ fn announcement() -> NewsItemDto {
         body: "Body".into(),
         published_at: None,
         kind: "announcement".into(),
+        url: None,
     }
 }
 
@@ -213,4 +214,32 @@ async fn a_failed_acknowledgement_reports_it_did_not_land() {
     let api = Api::new(Rc::new(fake));
 
     assert!(!mark_read(&api, &announcement()).await);
+}
+
+#[test]
+fn an_announcement_with_an_address_opens_on_its_source() {
+    let mut item = announcement();
+    item.url = Some("https://example.test/discuss.php?d=1".into());
+
+    let html = common::with_locale(Language::En, || render_view(vec![item], None));
+
+    assert!(html.contains("title=\"Open in Moodle\""), "html was {html}");
+    assert!(
+        !html.contains("href="),
+        "the course has no announcements: {html}"
+    );
+}
+
+#[test]
+fn the_date_of_an_activity_reads_as_its_deadline() {
+    let dated = |mut item: NewsItemDto| {
+        item.published_at = Some(1_795_521_600);
+        news_date(&item)
+    };
+
+    common::with_locale(Language::En, || {
+        assert_eq!(dated(announcement()).as_deref(), Some("Nov 24, 12:00"));
+        assert_eq!(dated(activity()).as_deref(), Some("Due Nov 24, 12:00"));
+        assert_eq!(news_date(&file()), None);
+    });
 }
