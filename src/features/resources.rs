@@ -4,12 +4,14 @@ use contracts::{ResourceDto, ResourceFilter};
 use dioxus::prelude::*;
 
 use crate::api::Api;
-use crate::components::primitives::{Button, ButtonSize, ButtonVariant};
+use crate::components::primitives::{Button, ButtonSize, ButtonVariant, TextInput};
 use crate::components::{EmptyNote, ErrorNote, Loading, Screen, Toast, ToastKind, ToastSink};
+use crate::course::course_name;
 use crate::domain::{ITEM_KIND_KEY, ItemKind, item_kind};
 use crate::events::{
     on_download_error, on_download_finished, on_download_progress, on_download_started,
 };
+use crate::features::search::no_results;
 use crate::format::format_size;
 use crate::i18n::{Language, resolve_language, t};
 use crate::open::open_in_app;
@@ -22,6 +24,42 @@ fn active_language() -> Language {
 fn kind_key(kind: &str) -> &'static str {
     let kind = item_kind(Some(kind)).unwrap_or(ItemKind::Other);
     ITEM_KIND_KEY[kind as usize]
+}
+
+/// Lowercase without accents, so `mineria` finds `Minería`. Files uploaded from
+/// a Mac carry the accent as a separate mark, which is dropped too.
+fn fold(text: &str) -> String {
+    text.chars()
+        .filter(|c| !('\u{300}'..='\u{36f}').contains(c))
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            'á' | 'à' | 'ä' | 'â' => 'a',
+            'é' | 'è' | 'ë' | 'ê' => 'e',
+            'í' | 'ì' | 'ï' | 'î' => 'i',
+            'ó' | 'ò' | 'ö' | 'ô' => 'o',
+            'ú' | 'ù' | 'ü' | 'û' => 'u',
+            'ñ' => 'n',
+            other => other,
+        })
+        .collect()
+}
+
+/// Keeps the files whose title or course has every word of the query.
+pub fn filter_resources(resources: Vec<ResourceDto>, query: &str) -> Vec<ResourceDto> {
+    let query = fold(query);
+    let words: Vec<&str> = query.split_whitespace().collect();
+    if words.is_empty() {
+        return resources;
+    }
+
+    resources
+        .into_iter()
+        .filter(|resource| {
+            let course = resource.course.as_deref().unwrap_or_default();
+            let text = fold(&format!("{} {}", resource.title, course_name(course).full));
+            words.iter().all(|word| text.contains(word))
+        })
+        .collect()
 }
 
 /// Where a file is in the download queue. `Done` is not here: a finished file
@@ -188,6 +226,7 @@ fn ResourceRow(
 #[component]
 pub fn ResourcesView(
     resources: Vec<ResourceDto>,
+    #[props(default)] query: String,
     #[props(default)] states: Vec<(String, DownloadState)>,
     on_open: EventHandler<String>,
     on_open_file: EventHandler<String>,
@@ -201,6 +240,13 @@ pub fn ResourcesView(
         };
     }
 
+    let resources = filter_resources(resources, &query);
+    if resources.is_empty() {
+        return rsx! {
+            EmptyNote { "{no_results(query.trim())}" }
+        };
+    }
+
     let no_course = t("resources.noCourse");
     let mut groups: Vec<(String, Vec<ResourceDto>)> = Vec::new();
     for resource in resources {
@@ -211,11 +257,20 @@ pub fn ResourcesView(
         }
     }
 
+    let groups = groups
+        .into_iter()
+        .map(|(course, items)| (course_name(&course), course, items));
+
     rsx! {
         div { class: "flex flex-col gap-8",
-            for (course, items) in groups {
+            for (name, course, items) in groups {
                 section { key: "{course}", class: "flex flex-col gap-2",
-                    h3 { class: "text-sm font-semibold", "{course}" }
+                    h3 { class: "text-sm font-semibold", title: name.tooltip(),
+                        "{name.short}"
+                        if let Some(section) = name.section.as_deref() {
+                            span { class: "ml-2 text-xs font-normal text-muted-foreground", "{section}" }
+                        }
+                    }
                     ul { class: "flex flex-col divide-y divide-border rounded-lg border border-border",
                         for resource in items {
                             ResourceRow {
@@ -266,6 +321,7 @@ pub fn ResourcesScreen() -> Element {
     let resource_api = app.api.clone();
     let data_version = app.data_version;
     let mut states = use_signal(Vec::<(String, DownloadState)>::new);
+    let mut query = use_signal(String::new);
 
     let mut resources = use_resource(move || {
         let _ = data_version();
@@ -367,7 +423,23 @@ pub fn ResourcesScreen() -> Element {
 
     let body = match resources.cloned() {
         Some(Ok(resources)) => rsx! {
-            ResourcesView { resources, states: states(), on_open, on_open_file, on_download }
+            if !resources.is_empty() {
+                TextInput {
+                    class: "max-w-sm",
+                    placeholder: t("resources.search"),
+                    aria_label: t("resources.search"),
+                    value: query(),
+                    oninput: move |value| query.set(value),
+                }
+            }
+            ResourcesView {
+                resources,
+                query: query(),
+                states: states(),
+                on_open,
+                on_open_file,
+                on_download,
+            }
         },
         Some(Err(error)) => {
             rsx! { ErrorNote { kind: error.kind, on_retry: move |_| resources.restart() } }

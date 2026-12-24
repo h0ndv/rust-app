@@ -171,6 +171,16 @@ _version: 2
   es: 'Qué tienes pendiente y qué viene.'
 'home.empty':
   es: 'Todavía no hay datos. Sincroniza para traer los ramos y las tareas.'
+'home.toSubmit':
+  es: 'Por entregar'
+'home.nothingToSubmit':
+  es: 'Sin entregas próximas.'
+'home.moreToSubmit':
+  es: '%{count} más en Tareas'
+'home.moreToSubmit.one':
+  es: '%{count} más en Tareas'
+'home.moreToSubmit.other':
+  es: '%{count} más en Tareas'
 'home.agenda':
   es: 'La semana'
 'home.today':
@@ -179,10 +189,12 @@ _version: 2
   es: 'Mañana'
 'home.overdue':
   es: 'Atrasadas'
-'home.dueSoon':
-  es: 'Próximos 7 días'
-'home.nextClasses':
-  es: 'Próximas clases'
+'home.overdueCount':
+  es: '%{count} atrasadas'
+'home.overdueCount.one':
+  es: '%{count} atrasada'
+'home.overdueCount.other':
+  es: '%{count} atrasadas'
 'home.newResources':
   es: 'Recursos nuevos'
 'home.allTasks':
@@ -263,22 +275,14 @@ _version: 2
   es: 'Lo que vence, lo entregado y lo calificado.'
 'tasks.empty':
   es: 'No hay tareas con este filtro.'
+'tasks.filters.to_submit':
+  es: 'Por entregar'
 'tasks.filters.all':
   es: 'Todas'
-'tasks.filters.overdue':
-  es: 'Atrasadas'
-'tasks.filters.pending':
-  es: 'Pendientes'
 'tasks.filters.submitted':
   es: 'Entregadas'
 'tasks.filters.graded':
   es: 'Calificadas'
-'tasks.filters.no_data':
-  es: 'Sin fecha'
-'tasks.filters.unconfirmed':
-  es: 'Por confirmar'
-'tasks.filters.informational':
-  es: 'Informativas'
 'tasks.groups.overdue':
   es: 'Atrasadas'
 'tasks.groups.pending':
@@ -425,6 +429,8 @@ _version: 2
   es: 'Adjuntos de Moodle, agrupados por ramo.'
 'resources.empty':
   es: 'Todavía no hay recursos sincronizados.'
+'resources.search':
+  es: 'Buscar por título o ramo'
 'resources.noCourse':
   es: 'Sin ramo'
 'resources.downloaded':

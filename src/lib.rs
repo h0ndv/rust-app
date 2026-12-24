@@ -1,6 +1,7 @@
 pub mod api;
 pub mod app;
 pub mod components;
+pub mod course;
 pub mod domain;
 pub mod error;
 pub mod events;

@@ -4,6 +4,7 @@ use dioxus::prelude::*;
 use crate::components::primitives::{Button, ButtonSize, ButtonVariant, TextInput};
 use crate::components::shell::SEARCH_INPUT;
 use crate::components::{EmptyNote, ErrorNote, Loading, Screen, SourceLink};
+use crate::course::course_name;
 use crate::domain::{ITEM_KIND_KEY, ItemKind, item_kind};
 use crate::i18n::t;
 use crate::open::open_in_app;
@@ -98,7 +99,7 @@ pub fn filter_hits(hits: Vec<SearchHitDto>, filter: SearchFilter) -> Vec<SearchH
         .collect()
 }
 
-fn no_results(query: &str) -> String {
+pub fn no_results(query: &str) -> String {
     t("search.noResults").replace("%{query}", query)
 }
 
@@ -108,7 +109,7 @@ fn SearchHit(hit: SearchHitDto, on_open: EventHandler<String>) -> Element {
     let label = t(ITEM_KIND_KEY[kind as usize]);
     let title = hit.title.clone();
     let body = hit.body.clone();
-    let course = hit.course.clone();
+    let course = hit.course.as_deref().map(course_name);
     let url = hit.url.clone();
     let link = hit.group_id.is_some().then(|| search_route(&hit));
 
@@ -133,7 +134,11 @@ fn SearchHit(hit: SearchHitDto, on_open: EventHandler<String>) -> Element {
                     }
                 }
                 if let Some(course) = course {
-                    span { class: "text-xs text-muted-foreground", "{course}" }
+                    span {
+                        class: "text-xs text-muted-foreground",
+                        title: course.tooltip(),
+                        "{course.short}"
+                    }
                 }
             }
             if !body.is_empty() {

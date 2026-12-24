@@ -394,6 +394,10 @@ pub struct DashboardDto {
     pub next_classes: Vec<ScheduleEventDto>,
     pub new_resources: Vec<ResourceDto>,
     pub agenda: Vec<AgendaDayDto>,
+    /// Work still to hand in, nearest due date first and undated last. It does
+    /// not repeat what is in `overdue`.
+    #[serde(default)]
+    pub to_submit: Vec<TaskDto>,
 }
 
 /// One local day of the home agenda: the classes that fall on that weekday and

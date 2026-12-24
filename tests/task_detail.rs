@@ -139,6 +139,20 @@ fn a_group_assignment_blocks_the_editor() {
 }
 
 #[test]
+fn the_submission_button_comes_before_the_description() {
+    let mut detail = graded_detail();
+    detail.submission.can_edit = true;
+
+    let html = common::with_locale(Language::Es, || render(detail));
+
+    let button = html.find("Actualizar entrega").expect("the button");
+    let description = html
+        .find("Entrega de la actividad.")
+        .expect("the description");
+    assert!(button < description, "html was {html}");
+}
+
+#[test]
 fn an_editable_submitted_detail_offers_the_update_label() {
     let mut detail = graded_detail();
     detail.submission.can_edit = true;

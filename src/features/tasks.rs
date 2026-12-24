@@ -3,6 +3,7 @@ use dioxus::prelude::*;
 
 use crate::components::primitives::{Button, ButtonSize, ButtonVariant};
 use crate::components::{EmptyNote, ErrorNote, Loading, Screen};
+use crate::course::course_name;
 use crate::domain::{TaskStatus, task_status};
 use crate::format::{format_date_local, format_grade};
 use crate::i18n::{Language, resolve_language, t};
@@ -10,9 +11,10 @@ use crate::open::open_in_app;
 use crate::router::Route;
 use crate::state::{spawn_future, use_app};
 
+/// Pending goes first: overdue work is often long and mostly settled.
 const GROUPS: [(TaskStatus, &str); 7] = [
-    (TaskStatus::Overdue, "tasks.groups.overdue"),
     (TaskStatus::Pending, "tasks.groups.pending"),
+    (TaskStatus::Overdue, "tasks.groups.overdue"),
     (TaskStatus::Submitted, "tasks.groups.submitted"),
     (TaskStatus::Graded, "tasks.groups.graded"),
     (TaskStatus::NoData, "tasks.groups.no_data"),
@@ -20,19 +22,49 @@ const GROUPS: [(TaskStatus, &str); 7] = [
     (TaskStatus::Informational, "tasks.groups.informational"),
 ];
 
-const FILTERS: [(TaskFilter, &str); 8] = [
-    (TaskFilter::All, "tasks.filters.all"),
-    (TaskFilter::Overdue, "tasks.filters.overdue"),
-    (TaskFilter::Pending, "tasks.filters.pending"),
-    (TaskFilter::Submitted, "tasks.filters.submitted"),
-    (TaskFilter::Graded, "tasks.filters.graded"),
-    (TaskFilter::NoData, "tasks.filters.no_data"),
-    (TaskFilter::Unconfirmed, "tasks.filters.unconfirmed"),
-    (TaskFilter::Informational, "tasks.filters.informational"),
+/// The questions a student asks the list. The group headings keep the exact
+/// status, so `All` still tells apart what the short list does not name.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TaskTab {
+    #[default]
+    ToSubmit,
+    Submitted,
+    Graded,
+    All,
+}
+
+pub const TASK_TABS: [(TaskTab, &str); 4] = [
+    (TaskTab::ToSubmit, "tasks.filters.to_submit"),
+    (TaskTab::Submitted, "tasks.filters.submitted"),
+    (TaskTab::Graded, "tasks.filters.graded"),
+    (TaskTab::All, "tasks.filters.all"),
 ];
 
+impl TaskTab {
+    /// A status the domain does not recognize has no group to show it in.
+    fn holds(self, task: &TaskDto) -> bool {
+        let Some(status) = task_status(task.status.as_deref()) else {
+            return false;
+        };
+        match self {
+            TaskTab::ToSubmit => matches!(status, TaskStatus::Pending | TaskStatus::Overdue),
+            TaskTab::Submitted => status == TaskStatus::Submitted,
+            TaskTab::Graded => status == TaskStatus::Graded,
+            TaskTab::All => true,
+        }
+    }
+}
+
+pub fn filter_tasks(tasks: &[TaskDto], tab: TaskTab) -> Vec<TaskDto> {
+    tasks
+        .iter()
+        .filter(|task| tab.holds(task))
+        .cloned()
+        .collect()
+}
+
 /// Kept while the app is open, so coming back from a task finds the same list.
-static FILTER: GlobalSignal<TaskFilter> = Signal::global(|| TaskFilter::All);
+static TAB: GlobalSignal<TaskTab> = Signal::global(TaskTab::default);
 
 fn active_language() -> Language {
     resolve_language(&rust_i18n::locale())
@@ -47,6 +79,7 @@ fn TaskRow(
 ) -> Element {
     let due = format_date_local(task.due_at, language);
     let url = task.url.clone();
+    let course = course_name(&task.course_name);
     let detail_id = task.id.clone();
     let detail_label = format!("{}: {}", t("taskDetail.viewDetail"), task.title);
     // The orchestrator keys assignments as `assign:<cmid>`; the list also
@@ -65,7 +98,7 @@ fn TaskRow(
                     }
                 }
                 span { class: "flex min-w-0 items-center gap-2 text-xs text-muted-foreground",
-                    span { class: "truncate", "{task.course_name}" }
+                    span { class: "truncate", title: course.tooltip(), "{course.short}" }
                     if let Some(section) = task.course_section.as_deref() {
                         span { class: "shrink-0 rounded border border-border px-1.5 py-0.5",
                             "{section}"
@@ -118,18 +151,18 @@ pub fn TasksView(
         };
     }
 
-    // Statuses the domain does not recognize have no group, as in React.
-    let mut buckets: [Vec<TaskDto>; 7] = std::array::from_fn(|_| Vec::new());
-    for task in tasks {
-        if let Some(status) = task_status(task.status.as_deref()) {
-            buckets[status as usize].push(task);
-        }
-    }
-
+    // Statuses the domain does not recognize have no group.
     let groups: Vec<(TaskStatus, &str, Vec<TaskDto>)> = GROUPS
         .into_iter()
-        .zip(buckets)
-        .filter_map(|((status, key), items)| (!items.is_empty()).then_some((status, key, items)))
+        .filter_map(|(status, key)| {
+            let mut items: Vec<TaskDto> = tasks
+                .iter()
+                .filter(|task| task_status(task.status.as_deref()) == Some(status))
+                .cloned()
+                .collect();
+            items.sort_by_key(|task| task.due_at.unwrap_or(i64::MAX));
+            (!items.is_empty()).then_some((status, key, items))
+        })
         .collect();
 
     rsx! {
@@ -150,24 +183,24 @@ pub fn TasksView(
     }
 }
 
+/// Each filter says how many tasks it holds, once the list is loaded.
 #[component]
-pub fn TasksScreen() -> Element {
-    let app = use_app();
-    let resource_api = app.api.clone();
-    let data_version = app.data_version;
+pub fn TaskFilters(
+    tasks: Option<Vec<TaskDto>>,
+    active: TaskTab,
+    on_change: EventHandler<TaskTab>,
+) -> Element {
+    let label = |tab: TaskTab, key: &str| match &tasks {
+        Some(tasks) => {
+            let count = tasks.iter().filter(|task| tab.holds(task)).count();
+            format!("{} ({count})", t(key))
+        }
+        None => t(key),
+    };
 
-    let mut tasks = use_resource(move || {
-        let _ = data_version();
-        let selected = FILTER();
-        let api = resource_api.clone();
-        async move { api.list_tasks(selected).await }
-    });
-
-    let active = FILTER();
-
-    let actions = rsx! {
+    rsx! {
         div { class: "flex flex-wrap gap-2", role: "group", aria_label: t("tasks.title"),
-            for (value, key) in FILTERS {
+            for (value, key) in TASK_TABS {
                 Button {
                     key: "{key}",
                     size: ButtonSize::Sm,
@@ -177,11 +210,32 @@ pub fn TasksScreen() -> Element {
                         ButtonVariant::Outline
                     },
                     aria_pressed: (value == active).to_string(),
-                    onclick: move |_| *FILTER.write() = value,
-                    "{t(key)}"
+                    onclick: move |_| on_change.call(value),
+                    "{label(value, key)}"
                 }
             }
         }
+    }
+}
+
+#[component]
+pub fn TasksScreen() -> Element {
+    let app = use_app();
+    let resource_api = app.api.clone();
+    let data_version = app.data_version;
+
+    let mut tasks = use_resource(move || {
+        let _ = data_version();
+        let api = resource_api.clone();
+        async move { api.list_tasks(TaskFilter::All).await }
+    });
+
+    let loaded = match tasks.cloned() {
+        Some(Ok(tasks)) => Some(tasks),
+        _ => None,
+    };
+    let actions = rsx! {
+        TaskFilters { tasks: loaded, active: TAB(), on_change: move |tab| *TAB.write() = tab }
     };
 
     let on_open = {
@@ -202,7 +256,9 @@ pub fn TasksScreen() -> Element {
     };
 
     let body = match tasks.cloned() {
-        Some(Ok(tasks)) => rsx! { TasksView { tasks, on_open, on_detail } },
+        Some(Ok(tasks)) => rsx! {
+            TasksView { tasks: filter_tasks(&tasks, TAB()), on_open, on_detail }
+        },
         Some(Err(error)) => {
             rsx! { ErrorNote { kind: error.kind, on_retry: move |_| tasks.restart() } }
         }

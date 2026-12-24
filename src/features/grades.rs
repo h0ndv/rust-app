@@ -4,6 +4,7 @@ use dioxus::prelude::*;
 use crate::components::primitives::{Button, ButtonSize, ButtonVariant};
 use crate::components::primitives::{Select, SelectOption};
 use crate::components::{EmptyNote, ErrorNote, Loading, Screen};
+use crate::course::course_name;
 use crate::features::course_detail::{component_grade, component_tree};
 use crate::features::courses::course_route;
 use crate::format::{format_grade, format_number};
@@ -58,6 +59,7 @@ fn ComponentLine(component: GradeComponentDto, child: bool, language: Language) 
 #[component]
 fn CourseGradeCard(row: GradeRowDto, language: Language, on_open: EventHandler<String>) -> Element {
     let group_id = row.group_id.clone();
+    let name = course_name(&row.course);
     let final_grade = format_grade(row.grade, language);
     let final_class = if row.grade.is_some() {
         "text-lg font-semibold tabular-nums"
@@ -68,10 +70,14 @@ fn CourseGradeCard(row: GradeRowDto, language: Language, on_open: EventHandler<S
     rsx! {
         article {
             class: "flex flex-col gap-3 rounded-xl border border-border p-4",
-            aria_label: "{row.course}",
+            aria_label: "{name.full}",
             header { class: "flex items-start justify-between gap-4",
                 div { class: "min-w-0",
-                    h4 { class: "font-medium leading-snug", "{row.course}" }
+                    h4 {
+                        class: "font-medium leading-snug",
+                        title: name.tooltip(),
+                        "{name.short}"
+                    }
                     if let Some(section) = row.section.as_deref() {
                         p { class: "text-xs text-muted-foreground", "{section}" }
                     }
@@ -137,6 +143,22 @@ fn CourseGradeCard(row: GradeRowDto, language: Language, on_open: EventHandler<S
     }
 }
 
+/// Moodle totals come per section, so a lecture and its lab need the section
+/// once the name is short.
+#[component]
+fn TotalCourse(course: String) -> Element {
+    let name = course_name(&course);
+
+    rsx! {
+        td { class: "py-2", title: name.tooltip(),
+            "{name.short}"
+            if let Some(section) = name.section.as_deref() {
+                span { class: "ml-2 text-xs text-muted-foreground", "{section}" }
+            }
+        }
+    }
+}
+
 /// It never averages Banner and Moodle, and shows Banner's component values as sent.
 #[component]
 pub fn GradesView(grades: GradesDto, #[props(default)] on_open: EventHandler<String>) -> Element {
@@ -183,7 +205,7 @@ pub fn GradesView(grades: GradesDto, #[props(default)] on_open: EventHandler<Str
                         tbody {
                             for row in moodle_totals {
                                 tr { key: "{row.course}", class: "border-b border-border/60",
-                                    td { class: "py-2", "{row.course}" }
+                                    TotalCourse { course: row.course.clone() }
                                     td { class: "py-2 text-right font-medium",
                                         "{format_grade(row.total, language)}"
                                     }

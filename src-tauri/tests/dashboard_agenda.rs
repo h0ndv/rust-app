@@ -1,6 +1,6 @@
 use chrono::{Duration, Local, NaiveDate, TimeZone};
 use contracts::{ScheduleEventDto, TaskDto};
-use rust_app_lib::commands::data::build_agenda;
+use rust_app_lib::commands::data::{build_agenda, tasks_to_submit};
 
 fn task(id: &str, due: Option<i64>) -> TaskDto {
     TaskDto {
@@ -110,4 +110,33 @@ fn a_class_leaves_the_agenda_after_its_last_day() {
         .flat_map(|day| day.classes.iter().map(|class| class.id.as_str()))
         .collect();
     assert_eq!(shown, vec!["last"]);
+}
+
+#[test]
+fn work_to_hand_in_keeps_the_undated_and_far_tasks() {
+    let with_status = |id: &str, status: &str, due: Option<i64>| TaskDto {
+        status: Some(status.into()),
+        ..task(id, due)
+    };
+    let mut sent = with_status("sent", "pending", Some(150));
+    sent.submitted = true;
+    let tasks = vec![
+        with_status("undated", "pending", None),
+        with_status("far", "pending", Some(900)),
+        with_status("just-passed", "pending", Some(90)),
+        with_status("quiz", "no_data", Some(150)),
+        with_status("far-quiz", "no_data", Some(900)),
+        with_status("undated-quiz", "no_data", None),
+        with_status("late", "overdue", Some(50)),
+        with_status("graded", "graded", Some(150)),
+        with_status("notice", "informational", Some(150)),
+        sent,
+    ];
+
+    let left: Vec<String> = tasks_to_submit(&tasks, 100, 200)
+        .into_iter()
+        .map(|task| task.id)
+        .collect();
+
+    assert_eq!(left, ["just-passed", "quiz", "far", "undated"]);
 }

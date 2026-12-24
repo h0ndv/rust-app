@@ -357,6 +357,23 @@ fn next_classes(mut schedule: Vec<ScheduleEventDto>, today: NaiveDate) -> Vec<Sc
     schedule
 }
 
+/// What is left to hand in: every pending task, plus a quiz or an unconfirmed
+/// one due between `now` and `soon`. Undated work goes last instead of being lost.
+pub fn tasks_to_submit(tasks: &[TaskDto], now: i64, soon: i64) -> Vec<TaskDto> {
+    let mut left: Vec<TaskDto> = tasks
+        .iter()
+        .filter(|task| !task.submitted)
+        .filter(|task| match task.status.as_deref() {
+            Some("pending") => true,
+            Some("overdue" | "graded" | "informational") => false,
+            _ => task.due_at.is_some_and(|due| (now..=soon).contains(&due)),
+        })
+        .cloned()
+        .collect();
+    left.sort_by_key(|task| task.due_at.unwrap_or(i64::MAX));
+    left
+}
+
 #[tauri::command]
 pub async fn get_dashboard(state: State<'_, AppState>) -> Cmd<DashboardDto> {
     let now = Utc::now().timestamp();
@@ -373,6 +390,8 @@ pub async fn get_dashboard(state: State<'_, AppState>) -> Cmd<DashboardDto> {
         .filter(|task| !task.submitted && task.due_at.is_some_and(|due| due >= now && due <= soon))
         .cloned()
         .collect();
+
+    let to_submit = tasks_to_submit(&tasks, now, soon);
 
     let schedule = load_schedule(&state).await?;
     let today = Local::now().date_naive();
@@ -393,6 +412,7 @@ pub async fn get_dashboard(state: State<'_, AppState>) -> Cmd<DashboardDto> {
         next_classes: upcoming,
         new_resources,
         agenda,
+        to_submit,
     })
 }
 

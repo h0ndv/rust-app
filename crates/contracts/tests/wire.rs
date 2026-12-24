@@ -85,6 +85,10 @@ fn the_dashboard_carries_a_seven_day_agenda() {
     let dto = DashboardDto::default();
     let json = serde_json::to_value(&dto).unwrap();
     assert!(json.get("agenda").is_some(), "agenda is part of the wire");
+    assert!(
+        json.get("to_submit").is_some(),
+        "to_submit is part of the wire"
+    );
 
     let day: AgendaDayDto = serde_json::from_value(serde_json::json!({
         "date": "2026-11-28",

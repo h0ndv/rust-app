@@ -2,6 +2,7 @@ use contracts::ScheduleEventDto;
 use dioxus::prelude::*;
 
 use crate::components::{EmptyNote, ErrorNote, Loading, Screen};
+use crate::course::course_name;
 use crate::format::weekdays;
 use crate::i18n::{Language, resolve_language, t};
 use crate::state::use_app;
@@ -13,6 +14,7 @@ fn active_language() -> Language {
 struct BlockView {
     id: String,
     title: String,
+    tooltip: Option<String>,
     time: String,
     room: String,
     instructor: Option<String>,
@@ -51,12 +53,14 @@ fn day_views(events: Vec<ScheduleEventDto>, language: Language) -> Vec<DayView> 
 
             let blocks = blocks
                 .into_iter()
-                .map(|block| BlockView {
+                .map(|block| (course_name(&block.title), block))
+                .map(|(name, block)| BlockView {
                     id: block.id,
-                    title: if block.title.is_empty() {
+                    tooltip: name.tooltip(),
+                    title: if name.short.is_empty() {
                         class_fallback.clone()
                     } else {
-                        block.title
+                        name.short
                     },
                     time: format!(
                         "{} - {}",
@@ -105,7 +109,11 @@ pub fn ScheduleView(events: Vec<ScheduleEventDto>) -> Element {
                             article {
                                 key: "{block.id}",
                                 class: "flex flex-col gap-1 rounded-md bg-muted/50 p-2 text-sm",
-                                span { class: "leading-tight font-medium", "{block.title}" }
+                                span {
+                                    class: "leading-tight font-medium",
+                                    title: block.tooltip,
+                                    "{block.title}"
+                                }
                                 span { class: "text-xs text-muted-foreground", "{block.time}" }
                                 span { class: "text-xs text-muted-foreground", "{block.room}" }
                                 if let Some(instructor) = block.instructor {

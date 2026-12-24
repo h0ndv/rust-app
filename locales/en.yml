@@ -171,6 +171,16 @@ _version: 2
   en: 'What you have pending and what is coming.'
 'home.empty':
   en: 'No data yet. Sync to bring your courses and tasks.'
+'home.toSubmit':
+  en: 'To hand in'
+'home.nothingToSubmit':
+  en: 'Nothing coming due.'
+'home.moreToSubmit':
+  en: '%{count} more in Tasks'
+'home.moreToSubmit.one':
+  en: '%{count} more in Tasks'
+'home.moreToSubmit.other':
+  en: '%{count} more in Tasks'
 'home.agenda':
   en: 'Week ahead'
 'home.today':
@@ -179,10 +189,12 @@ _version: 2
   en: 'Tomorrow'
 'home.overdue':
   en: 'Overdue'
-'home.dueSoon':
-  en: 'Next 7 days'
-'home.nextClasses':
-  en: 'Next classes'
+'home.overdueCount':
+  en: '%{count} overdue'
+'home.overdueCount.one':
+  en: '%{count} overdue'
+'home.overdueCount.other':
+  en: '%{count} overdue'
 'home.newResources':
   en: 'New resources'
 'home.allTasks':
@@ -263,22 +275,14 @@ _version: 2
   en: 'What is due, what you submitted and what is graded.'
 'tasks.empty':
   en: 'No tasks match this filter.'
+'tasks.filters.to_submit':
+  en: 'To hand in'
 'tasks.filters.all':
   en: 'All'
-'tasks.filters.overdue':
-  en: 'Overdue'
-'tasks.filters.pending':
-  en: 'Pending'
 'tasks.filters.submitted':
   en: 'Submitted'
 'tasks.filters.graded':
   en: 'Graded'
-'tasks.filters.no_data':
-  en: 'No date'
-'tasks.filters.unconfirmed':
-  en: 'To confirm'
-'tasks.filters.informational':
-  en: 'Informational'
 'tasks.groups.overdue':
   en: 'Overdue'
 'tasks.groups.pending':
@@ -425,6 +429,8 @@ _version: 2
   en: 'Moodle attachments, grouped by course.'
 'resources.empty':
   en: 'No resources synced yet.'
+'resources.search':
+  en: 'Search by title or course'
 'resources.noCourse':
   en: 'No course'
 'resources.downloaded':

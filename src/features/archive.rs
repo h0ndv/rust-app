@@ -2,6 +2,7 @@ use contracts::ArchiveEntryDto;
 use dioxus::prelude::*;
 
 use crate::components::{EmptyNote, ErrorNote, Loading, Screen};
+use crate::course::course_name;
 use crate::format::format_stamp;
 use crate::i18n::{Language, resolve_language, t};
 use crate::state::use_app;
@@ -42,7 +43,11 @@ pub fn ArchiveView(entries: Vec<ArchiveEntryDto>) -> Element {
                     for entry in entries {
                         tr { key: "{entry.id}", class: "border-t border-border",
                             th { scope: "row", class: "px-3 py-2 text-left font-normal", "{entry.name}" }
-                            td { class: "px-3 py-2 text-muted-foreground", "{entry.course}" }
+                            td {
+                                class: "px-3 py-2 text-muted-foreground",
+                                title: course_name(&entry.course).tooltip(),
+                                "{course_name(&entry.course).short}"
+                            }
                             td { class: "px-3 py-2 text-muted-foreground", "{t(kind_key(&entry.kind))}" }
                             td { class: "px-3 py-2 text-muted-foreground",
                                 "{format_stamp(&entry.archived_at, language)}"

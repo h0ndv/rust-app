@@ -10,7 +10,7 @@ use dioxus::prelude::*;
 use rust_app_ui::api::Api;
 use rust_app_ui::components::ToastKind;
 use rust_app_ui::features::resources::{
-    DownloadState, ResourcesView, download_file, open_downloaded_file,
+    DownloadState, ResourcesView, download_file, filter_resources, open_downloaded_file,
 };
 use rust_app_ui::i18n::{Language, t};
 use serde_json::{Value, json};
@@ -31,10 +31,12 @@ fn file(id: &str, course: Option<&str>) -> ResourceDto {
 fn ResourcesHarness(
     resources: Vec<ResourceDto>,
     #[props(default)] states: Vec<(String, DownloadState)>,
+    #[props(default)] query: String,
 ) -> Element {
     rsx! {
         ResourcesView {
             resources,
+            query,
             states,
             on_open: |_| {},
             on_open_file: |_| {},
@@ -305,4 +307,61 @@ async fn a_file_removed_by_hand_shows_a_localized_toast() {
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].title, t("errors.not_found"));
     assert_eq!(items[0].kind, ToastKind::Error);
+}
+
+#[test]
+fn the_search_ignores_case_accents_and_word_order() {
+    let mining = "Semestre Pregrado 2026 - 2 Minería de Datos (IGR-00167-00G)";
+    let files = vec![
+        file("Presentación Árboles.pdf", Some(mining)),
+        // The same accent as a Mac writes it: a letter plus a mark.
+        file("Evaluacio\u{301}n 1.docx", Some(mining)),
+        file("Guía.pdf", Some("Pentesting")),
+    ];
+    let found = |query: &str| -> Vec<String> {
+        filter_resources(files.clone(), query)
+            .into_iter()
+            .map(|file| file.title)
+            .collect()
+    };
+
+    assert_eq!(found("ARBOLES presentacion"), ["Presentación Árboles.pdf"]);
+    assert_eq!(found("evaluación"), ["Evaluacio\u{301}n 1.docx"]);
+    assert_eq!(found("mineria").len(), 2);
+    assert_eq!(found("pentesting guia"), ["Guía.pdf"]);
+    assert_eq!(found("  ").len(), 3);
+    assert!(found("semestre").is_empty());
+}
+
+#[test]
+fn a_search_without_matches_repeats_the_query() {
+    let html = common::with_locale(Language::En, || {
+        dioxus_ssr::render_element(rsx! {
+            ResourcesHarness { resources: vec![file("a", Some("Course A"))], query: " zzz " }
+        })
+    });
+
+    assert!(html.contains("“zzz”"), "html was {html}");
+    assert!(!html.contains("Course A"), "html was {html}");
+}
+
+#[test]
+fn sections_of_a_course_stay_apart_under_the_short_name() {
+    let html = common::with_locale(Language::En, || {
+        render(vec![
+            file(
+                "a",
+                Some("Semestre Pregrado 2026 - 2 Pentesting (COM-00110-XOZ)"),
+            ),
+            file(
+                "b",
+                Some("Semestre Pregrado 2026 - 2 Pentesting (COM-00110-XWC)"),
+            ),
+        ])
+    });
+
+    assert_eq!(html.matches("<h3").count(), 2, "html was {html}");
+    assert!(html.contains(">XOZ<"), "html was {html}");
+    assert!(html.contains(">XWC<"), "html was {html}");
+    assert!(!html.contains("Semestre"), "html was {html}");
 }

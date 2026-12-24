@@ -4,7 +4,7 @@ mod common;
 
 use contracts::TaskDto;
 use dioxus::prelude::*;
-use rust_app_ui::features::tasks::TasksView;
+use rust_app_ui::features::tasks::{TaskFilters, TaskTab, TasksView, filter_tasks};
 use rust_app_ui::i18n::Language;
 
 const DUE_AT: i64 = 1_795_521_600;
@@ -46,7 +46,7 @@ fn groups_render_only_when_they_have_items() {
 }
 
 #[test]
-fn groups_keep_the_react_order() {
+fn groups_start_with_what_can_still_be_handed_in() {
     let html = common::with_locale(Language::En, || {
         render(vec![
             task("a", "graded"),
@@ -60,8 +60,8 @@ fn groups_keep_the_react_order() {
     });
 
     let headings = [
-        "Overdue",
         "Pending",
+        "Overdue",
         "Submitted",
         "Graded",
         "No date",
@@ -205,4 +205,101 @@ fn only_assignment_tasks_offer_the_detail_button() {
         "html was {html}"
     );
     assert!(html.contains("assign:1"), "html was {html}");
+}
+
+#[component]
+fn FiltersHarness(tasks: Option<Vec<TaskDto>>, active: TaskTab) -> Element {
+    rsx! {
+        TaskFilters { tasks, active, on_change: |_| {} }
+    }
+}
+
+fn mixed() -> Vec<TaskDto> {
+    vec![
+        task("a", "pending"),
+        task("b", "overdue"),
+        task("c", "overdue"),
+        task("d", "submitted"),
+        task("e", "graded"),
+        task("f", "no_data"),
+        task("g", "something_else"),
+    ]
+}
+
+#[test]
+fn the_filters_count_their_tasks() {
+    let html = common::with_locale(Language::En, || {
+        dioxus_ssr::render_element(rsx! {
+            FiltersHarness { tasks: Some(mixed()), active: TaskTab::ToSubmit }
+        })
+    });
+
+    for label in ["To hand in (3)", "Submitted (1)", "Graded (1)", "All (6)"] {
+        assert!(html.contains(label), "{label} missing in {html}");
+    }
+    assert_eq!(html.matches("<button").count(), 4, "html was {html}");
+    assert_eq!(
+        html.matches("aria-pressed=\"true\"").count(),
+        1,
+        "html was {html}"
+    );
+}
+
+#[test]
+fn the_filters_have_no_count_until_the_list_loads() {
+    let html = common::with_locale(Language::En, || {
+        dioxus_ssr::render_element(rsx! {
+            FiltersHarness { tasks: None, active: TaskTab::All }
+        })
+    });
+
+    assert!(html.contains("To hand in"), "html was {html}");
+    assert!(!html.contains("(0)"), "html was {html}");
+}
+
+#[test]
+fn each_filter_keeps_its_own_tasks() {
+    let ids = |tab| -> Vec<String> {
+        filter_tasks(&mixed(), tab)
+            .into_iter()
+            .map(|task| task.id)
+            .collect()
+    };
+
+    assert_eq!(ids(TaskTab::ToSubmit), ["a", "b", "c"]);
+    assert_eq!(ids(TaskTab::Submitted), ["d"]);
+    assert_eq!(ids(TaskTab::Graded), ["e"]);
+    assert_eq!(ids(TaskTab::All), ["a", "b", "c", "d", "e", "f"]);
+}
+
+#[test]
+fn undated_tasks_go_after_the_dated_ones() {
+    let mut undated = task("Sin plazo", "pending");
+    undated.due_at = None;
+
+    let html = common::with_locale(Language::En, || {
+        render(vec![undated, task("Con plazo", "pending")])
+    });
+
+    assert!(
+        html.find("Con plazo") < html.find("Sin plazo"),
+        "html was {html}"
+    );
+}
+
+#[test]
+fn a_row_shortens_the_course_and_keeps_the_full_name_at_hand() {
+    let mut long = task("Taller", "pending");
+    long.course_name =
+        "Semestre Pregrado 2026 - 2 Gestión de Proyectos y Equipos de Trabajo (IGR-00169-A0B)"
+            .into();
+
+    let html = common::with_locale(Language::En, || render(vec![long]));
+
+    assert!(html.contains(">Gestión de Proyectos<"), "html was {html}");
+    assert!(
+        html.contains("title=\"Gestión de Proyectos y Equipos de Trabajo\""),
+        "html was {html}"
+    );
+    assert!(!html.contains("Semestre"), "html was {html}");
 }

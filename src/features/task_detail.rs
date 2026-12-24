@@ -10,6 +10,7 @@ use crate::components::{
     Alert, AlertVariant, Badge, BadgeVariant, Button, ButtonSize, ButtonVariant, Checkbox,
     EmptyNote, ErrorNote, Loading, Screen, Spinner, TextArea, Toast, ToastKind, ToastSink,
 };
+use crate::course::course_name;
 use crate::domain::{TASK_STATUS_KEY, TaskStatus, task_status};
 use crate::error::{ErrorKind, UiError};
 use crate::features::settings::confirm_clear;
@@ -559,11 +560,11 @@ pub fn TaskDetailView(
     } = submission;
 
     let editable = can_edit && !group_submission;
-    let course_name = if course.group_name.is_empty() {
-        course.fullname.clone()
+    let name = course_name(if course.group_name.is_empty() {
+        &course.fullname
     } else {
-        course.group_name.clone()
-    };
+        &course.group_name
+    });
     let edit_label = if submitted {
         t("taskDetail.updateSubmission")
     } else {
@@ -591,7 +592,7 @@ pub fn TaskDetailView(
         div { class: "flex flex-col gap-6",
             header { class: "flex flex-col gap-2",
                 div { class: "flex flex-wrap items-center gap-2 text-xs text-muted-foreground",
-                    span { "{course_name}" }
+                    span { title: name.tooltip(), "{name.short}" }
                     if let Some(section) = course.section.as_deref() {
                         Badge { variant: BadgeVariant::Secondary, "{section}" }
                     }
@@ -641,29 +642,8 @@ pub fn TaskDetailView(
                 Alert { key: "{index}", variant: AlertVariant::Warning, "{warning_text(&warning)}" }
             }
 
-            section { class: "flex flex-col gap-2",
-                h4 { class: "text-sm font-semibold", "{t(\"taskDetail.description\")}" }
-                div { class: RICH_TEXT, dangerous_inner_html: description_html }
-            }
-
-            if !attachments.is_empty() {
-                section { class: "flex flex-col gap-2",
-                    h4 { class: "text-sm font-semibold", "{t(\"taskDetail.attachments\")}" }
-                    ul { class: "flex flex-col divide-y divide-border rounded-lg border border-border",
-                        for attachment in attachments {
-                            FileLine {
-                                key: "{attachment.url}",
-                                name: attachment.name,
-                                size: attachment.size,
-                                url: Some(attachment.url),
-                                language,
-                                on_open,
-                            }
-                        }
-                    }
-                }
-            }
-
+            // Before the description, which can be several screens long: the state
+            // and the button to hand in are why the page was opened.
             section { class: "flex flex-col gap-3",
                 h4 { class: "text-sm font-semibold", "{t(\"taskDetail.submission\")}" }
                 match mode {
@@ -1026,6 +1006,29 @@ pub fn TaskDetailView(
                 }
             }
 
+            section { class: "flex flex-col gap-2",
+                h4 { class: "text-sm font-semibold", "{t(\"taskDetail.description\")}" }
+                div { class: RICH_TEXT, dangerous_inner_html: description_html }
+            }
+
+            if !attachments.is_empty() {
+                section { class: "flex flex-col gap-2",
+                    h4 { class: "text-sm font-semibold", "{t(\"taskDetail.attachments\")}" }
+                    ul { class: "flex flex-col divide-y divide-border rounded-lg border border-border",
+                        for attachment in attachments {
+                            FileLine {
+                                key: "{attachment.url}",
+                                name: attachment.name,
+                                size: attachment.size,
+                                url: Some(attachment.url),
+                                language,
+                                on_open,
+                            }
+                        }
+                    }
+                }
+            }
+
             if graded || grading.is_some() || grade.is_some() {
                 section { class: "flex flex-col gap-2",
                     h4 { class: "text-sm font-semibold", "{t(\"taskDetail.grade\")}" }
@@ -1198,7 +1201,7 @@ pub fn TaskDetailScreen(id: String) -> Element {
     });
     let subtitle = current
         .as_ref()
-        .map(|detail| detail.course.fullname.clone());
+        .map(|detail| course_name(&detail.course.fullname).full);
 
     let on_open = {
         let api = api.clone();

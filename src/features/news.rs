@@ -4,6 +4,7 @@ use dioxus::prelude::*;
 use crate::api::Api;
 use crate::components::primitives::{Button, ButtonSize, ButtonVariant};
 use crate::components::{EmptyNote, ErrorNote, Loading, Screen, SourceLink};
+use crate::course::course_name;
 use crate::domain::{ITEM_KIND_KEY, ItemKind, item_kind};
 use crate::format::format_date_local;
 use crate::i18n::{resolve_language, t};
@@ -70,7 +71,8 @@ pub fn NewsItemBody(
     let label = t(ITEM_KIND_KEY[kind as usize]);
     let title = item.title.clone();
     let url = item.url.clone();
-    let details = [item.course.clone(), news_date(&item)]
+    let course = item.course.as_deref().map(course_name).unwrap_or_default();
+    let details = [Some(course.short.clone()), news_date(&item)]
         .into_iter()
         .flatten()
         .filter(|part| !part.is_empty())
@@ -101,7 +103,11 @@ pub fn NewsItemBody(
                 }
             }
             if !details.is_empty() {
-                span { class: "text-xs text-muted-foreground", "{details}" }
+                span {
+                    class: "text-xs text-muted-foreground",
+                    title: course.tooltip(),
+                    "{details}"
+                }
             }
             if !body.is_empty() {
                 p { class: "text-sm text-muted-foreground", "{body}" }

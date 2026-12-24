@@ -118,56 +118,116 @@ fn an_empty_dashboard_shows_the_empty_note() {
         html.contains("No data yet. Sync to bring your courses and tasks."),
         "html was {html}"
     );
-    for heading in ["Overdue", "Next 7 days", "Next classes", "New resources"] {
+    for heading in ["To hand in", "Overdue", "Week ahead", "New resources"] {
         assert!(!html.contains(heading), "{heading} in {html}");
     }
 }
 
 #[test]
-fn sections_appear_only_when_they_have_rows() {
-    common::with_locale(Language::En, || {
-        let headings = ["Overdue", "Next 7 days", "Next classes", "New resources"];
-        let cases = [
-            (
-                DashboardDto {
-                    overdue: vec![task("a", "Lab 1", Some(1_795_521_600))],
-                    ..Default::default()
-                },
-                0,
-            ),
-            (
-                DashboardDto {
-                    due_soon: vec![task("b", "Essay 2", Some(1_795_521_600))],
-                    ..Default::default()
-                },
-                1,
-            ),
-            (
-                DashboardDto {
-                    next_classes: vec![event("c", "Calculo", "08:30", "09:50", None)],
-                    ..Default::default()
-                },
-                2,
-            ),
-            (
-                DashboardDto {
-                    new_resources: vec![resource("d", "Week 3 slides")],
-                    ..Default::default()
-                },
-                3,
-            ),
-        ];
+fn work_to_hand_in_comes_before_everything_else() {
+    let dashboard = DashboardDto {
+        to_submit: vec![task("a", "Essay 2", Some(1_795_521_600))],
+        overdue: vec![task("b", "Lab 1", Some(1_795_521_600))],
+        new_resources: vec![resource("d", "Week 3 slides")],
+        agenda: vec![agenda_day(
+            "2026-11-26",
+            4,
+            vec![event("c", "Calculo", "08:30", "09:50", None)],
+            Vec::new(),
+        )],
+        ..Default::default()
+    };
 
-        for (dashboard, shown) in cases {
-            let html = render(dashboard);
-            for (index, heading) in headings.iter().enumerate() {
-                assert_eq!(
-                    html.contains(heading),
-                    index == shown,
-                    "{heading} in {html}"
-                );
-            }
-        }
+    let html = common::with_locale(Language::En, || render(dashboard));
+
+    let positions = [
+        "To hand in",
+        "Essay 2",
+        "Overdue",
+        "Lab 1",
+        "Week ahead",
+        "New resources",
+    ]
+    .map(|needle| {
+        html.find(needle)
+            .unwrap_or_else(|| panic!("{needle} missing in {html}"))
+    });
+    assert!(
+        positions.windows(2).all(|pair| pair[0] < pair[1]),
+        "order was {positions:?} in {html}"
+    );
+}
+
+#[test]
+fn nothing_to_hand_in_is_said_and_empty_sections_stay_hidden() {
+    let dashboard = DashboardDto {
+        new_resources: vec![resource("d", "Week 3 slides")],
+        ..Default::default()
+    };
+
+    let html = common::with_locale(Language::En, || render(dashboard));
+
+    assert!(html.contains("Nothing coming due."), "html was {html}");
+    assert!(html.contains("New resources"), "html was {html}");
+    assert!(!html.contains("Overdue"), "html was {html}");
+    assert!(!html.contains("Week ahead"), "html was {html}");
+}
+
+#[test]
+fn an_undated_task_is_still_work_to_hand_in() {
+    let dashboard = DashboardDto {
+        to_submit: vec![task("a", "Ficha", None)],
+        ..Default::default()
+    };
+
+    let html = common::with_locale(Language::En, || render(dashboard));
+
+    assert!(html.contains("Data Mining · No date"), "html was {html}");
+}
+
+#[test]
+fn a_long_list_to_hand_in_says_how_many_are_left() {
+    let dashboard = DashboardDto {
+        to_submit: (0..10)
+            .map(|index| task(&format!("t{index}"), &format!("Work {index}"), None))
+            .collect(),
+        ..Default::default()
+    };
+
+    let html = common::with_locale(Language::En, || render(dashboard));
+
+    assert!(html.contains("Work 7"), "html was {html}");
+    assert!(!html.contains("Work 8"), "html was {html}");
+    assert!(html.contains("2 more in Tasks"), "html was {html}");
+}
+
+#[test]
+fn many_overdue_tasks_fold_by_course() {
+    let mut overdue: Vec<TaskDto> = (0..5)
+        .map(|index| task(&format!("m{index}"), &format!("Lab {index}"), None))
+        .collect();
+    let few = DashboardDto {
+        overdue: overdue.clone(),
+        ..Default::default()
+    };
+    overdue.push(TaskDto {
+        course_name: "Gestión de Proyectos y Equipos de Trabajo".into(),
+        ..task("g1", "Informe", None)
+    });
+    let many = DashboardDto {
+        overdue,
+        ..Default::default()
+    };
+
+    common::with_locale(Language::En, || {
+        assert!(!render(few).contains("<details"));
+
+        let html = render(many);
+        assert_eq!(html.matches("<details").count(), 2, "html was {html}");
+        assert!(html.contains("5 overdue"), "html was {html}");
+        assert!(html.contains("1 overdue"), "html was {html}");
+        assert!(html.contains(">Gestión de Proyectos<"), "html was {html}");
+        assert!(html.contains("Informe"), "html was {html}");
     });
 }
 
@@ -176,7 +236,7 @@ fn task_rows_show_the_title_course_and_date() {
     let due_at = 1_795_521_600;
     let dashboard = DashboardDto {
         overdue: vec![task("a", "Lab 1", Some(due_at))],
-        due_soon: vec![task("b", "Essay 2", Some(due_at))],
+        to_submit: vec![task("b", "Essay 2", Some(due_at))],
         ..Default::default()
     };
 
@@ -184,10 +244,6 @@ fn task_rows_show_the_title_course_and_date() {
 
     assert!(html.contains("Lab 1"), "html was {html}");
     assert!(html.contains("Essay 2"), "html was {html}");
-    assert!(
-        html.contains("Data Mining · Nov 24, 12:00"),
-        "html was {html}"
-    );
     assert_eq!(
         html.matches("Data Mining · Nov 24, 12:00").count(),
         2,
@@ -198,10 +254,15 @@ fn task_rows_show_the_title_course_and_date() {
 #[test]
 fn class_rows_show_time_and_room_only_when_present() {
     let dashboard = DashboardDto {
-        next_classes: vec![
-            event("a", "Calculo", "08:30", "09:50", Some("B-12")),
-            event("b", "Fisica", "10:00", "11:20", None),
-        ],
+        agenda: vec![agenda_day(
+            "2026-11-26",
+            4,
+            vec![
+                event("a", "Calculo", "08:30", "09:50", Some("B-12")),
+                event("b", "Fisica", "10:00", "11:20", None),
+            ],
+            Vec::new(),
+        )],
         ..Default::default()
     };
 
@@ -211,7 +272,6 @@ fn class_rows_show_time_and_room_only_when_present() {
     assert!(html.contains("Fisica"), "html was {html}");
     assert!(html.contains("08:30 - 09:50"), "html was {html}");
     assert!(html.contains("10:00 - 11:20"), "html was {html}");
-    assert!(html.contains("B-12"), "html was {html}");
     assert_eq!(html.matches("B-12").count(), 1, "html was {html}");
     assert!(!html.contains("None"), "html was {html}");
 }
