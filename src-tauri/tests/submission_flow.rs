@@ -122,6 +122,8 @@ struct Inner {
     draft_list: Vec<DraftFile>,
     upload: UploadOutcome,
     save_error: bool,
+    /// The login is gone until this is cleared.
+    logged_out: bool,
     save_fields: Vec<(String, String)>,
     comments: Vec<MoodleComment>,
     comment_saved: bool,
@@ -171,6 +173,7 @@ impl FakeClient {
                     renamed_from: None,
                 },
                 save_error: false,
+                logged_out: false,
                 save_fields: Vec::new(),
                 comments: Vec::new(),
                 comment_saved: true,
@@ -312,7 +315,11 @@ impl SubmissionClient for FakeClient {
         if let Some(delay) = delay {
             tokio::time::sleep(delay).await;
         }
-        Ok(self.lock().draft_list.clone())
+        let inner = self.lock();
+        if inner.logged_out {
+            return Err(AppError::Unauthorized);
+        }
+        Ok(inner.draft_list.clone())
     }
 
     async fn save_submission(
@@ -626,6 +633,37 @@ async fn a_second_submit_while_one_is_in_flight_is_refused() {
     };
     assert_eq!(refused.state, SubmitState::Failed);
     assert_eq!(refused.code.as_deref(), Some("in_flight"));
+}
+
+#[tokio::test]
+async fn a_submit_without_a_login_can_be_repeated_after_reconnecting() {
+    let client = Arc::new(FakeClient::new());
+    client.lock().logged_out = true;
+    let service = SubmissionService::new(client.clone());
+    let form = service.begin("assign:22131066", 22131066).await.unwrap();
+    let file = temp_file("entrega.pdf", b"%PDF-1.4");
+    service.upload_file(&form.session_id, &file).await.unwrap();
+
+    let refused = service.submit(&form.session_id, "Respuesta", true).await;
+    assert!(matches!(refused, Err(AppError::Unauthorized)));
+    assert!(!client.calls().contains(&"save".to_string()));
+
+    // The same editor, with the file it had already uploaded.
+    {
+        let mut inner = client.lock();
+        inner.logged_out = false;
+        inner.draft_list = vec![DraftFile {
+            name: "entrega.pdf".into(),
+            size: Some(8),
+            url: None,
+        }];
+    }
+    let run = service
+        .submit(&form.session_id, "Respuesta", true)
+        .await
+        .unwrap();
+    assert_eq!(run.state, SubmitState::Submitted);
+    cleanup(&[file]);
 }
 
 #[tokio::test]

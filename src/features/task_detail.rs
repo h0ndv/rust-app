@@ -11,7 +11,7 @@ use crate::components::{
     EmptyNote, ErrorNote, Loading, Screen, Spinner, TextArea, Toast, ToastKind, ToastSink,
 };
 use crate::domain::{TASK_STATUS_KEY, TaskStatus, task_status};
-use crate::error::ErrorKind;
+use crate::error::{ErrorKind, UiError};
 use crate::format::{format_date_local, format_grade, format_size, format_stamp};
 use crate::i18n::{Language, resolve_language, t, tn};
 use crate::open::open_in_app;
@@ -285,6 +285,22 @@ impl EditorState {
         self.comment_failed = false;
         self.outcome = Some(outcome);
         self.mode = DetailMode::Result;
+    }
+
+    /// The command itself failed. Without a login Moodle writes nothing and the
+    /// backend keeps the session, so the review stays with its files, ready to
+    /// send again after reconnecting.
+    pub fn submit_error(&mut self, kind: ErrorKind, message: String) {
+        if kind == ErrorKind::Unauthorized {
+            self.review();
+            return;
+        }
+        self.failed(SubmitOutcome {
+            state: SubmitState::Failed,
+            code: None,
+            message: Some(message),
+            detail: None,
+        });
     }
 
     pub fn cancelled(&mut self) {
@@ -1088,6 +1104,18 @@ async fn refresh_detail(api: &Api, activity_id: &str) -> Option<TaskDetailDto> {
     api.get_task_detail(activity_id).await.ok()
 }
 
+/// An expired login is only announced by a session check, so the banner that
+/// reconnects appears with the message that asks for it.
+fn command_failed(api: &Api, toasts: &impl ToastSink, error: &UiError) {
+    toasts.push(Toast::new(ToastKind::Error, t(error.key())));
+    if error.kind == ErrorKind::Unauthorized {
+        let api = api.clone();
+        spawn_future(async move {
+            let _ = api.refresh_session().await;
+        });
+    }
+}
+
 /// A draft that cannot be saved never interrupts the editor.
 async fn save_draft(api: &Api, activity_id: &str, draft: &SubmissionDraftDto) {
     let _ = api.save_submission_draft(activity_id, draft).await;
@@ -1211,7 +1239,7 @@ pub fn TaskDetailScreen(id: String) -> Element {
                         }
                     }
                     Err(error) => {
-                        toasts.push(Toast::new(ToastKind::Error, t(error.key())));
+                        command_failed(&api, &toasts, &error);
                     }
                 }
             });
@@ -1280,7 +1308,7 @@ pub fn TaskDetailScreen(id: String) -> Element {
                                     }) => editor.write().uploaded(file),
                                     Ok(_) => break,
                                     Err(error) => {
-                                        toasts.push(Toast::new(ToastKind::Error, t(error.key())));
+                                        command_failed(&api, &toasts, &error);
                                         break;
                                     }
                                 }
@@ -1297,7 +1325,7 @@ pub fn TaskDetailScreen(id: String) -> Element {
                         }
                     }
                     Err(error) => {
-                        toasts.push(Toast::new(ToastKind::Error, t(error.key())));
+                        command_failed(&api, &toasts, &error);
                     }
                 }
                 busy.set(false);
@@ -1343,7 +1371,7 @@ pub fn TaskDetailScreen(id: String) -> Element {
                     }
                     Ok(DeleteResultDto { files, .. }) => editor.write().deleted(files),
                     Err(error) => {
-                        toasts.push(Toast::new(ToastKind::Error, t(error.key())));
+                        command_failed(&api, &toasts, &error);
                     }
                 }
             });
@@ -1376,7 +1404,7 @@ pub fn TaskDetailScreen(id: String) -> Element {
                 let result = api.cancel_submission(&session_id).await;
                 busy.set(false);
                 if let Err(error) = result {
-                    toasts.push(Toast::new(ToastKind::Error, t(error.key())));
+                    command_failed(&api, &toasts, &error);
                 }
                 editor.write().cancelled();
                 // The page is the authority again: drop the snapshot and read.
@@ -1449,8 +1477,7 @@ pub fn TaskDetailScreen(id: String) -> Element {
                                         Ok(()) => editor.write().comment_added(),
                                         Err(error) => {
                                             editor.write().comment_failed();
-                                            toasts
-                                                .push(Toast::new(ToastKind::Error, t(error.key())));
+                                            command_failed(&api, &toasts, &error);
                                         }
                                     }
                                 }
@@ -1463,14 +1490,8 @@ pub fn TaskDetailScreen(id: String) -> Element {
                         // The write may have landed: the result offers a reload
                         // instead of resubmitting. The message is localized here
                         // because the backend's English copy is internal.
-                        let message = t(error.key());
-                        toasts.push(Toast::new(ToastKind::Error, message.clone()));
-                        editor.write().failed(SubmitOutcome {
-                            state: SubmitState::Failed,
-                            code: None,
-                            message: Some(message),
-                            detail: None,
-                        });
+                        command_failed(&api, &toasts, &error);
+                        editor.write().submit_error(error.kind, t(error.key()));
                     }
                 }
             });
@@ -1507,7 +1528,7 @@ pub fn TaskDetailScreen(id: String) -> Element {
                         ));
                     }
                     Err(error) => {
-                        toasts.push(Toast::new(ToastKind::Error, t(error.key())));
+                        command_failed(&api, &toasts, &error);
                     }
                 }
             });
@@ -1567,7 +1588,7 @@ pub fn TaskDetailScreen(id: String) -> Element {
                         if retrying {
                             editor.write().comment_failed();
                         }
-                        toasts.push(Toast::new(ToastKind::Error, t(error.key())));
+                        command_failed(&api, &toasts, &error);
                     }
                 }
             });

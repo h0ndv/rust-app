@@ -93,11 +93,16 @@ fn a_course_state_without_its_lists_is_an_error() {
             Err(AppError::Parse(_))
         ));
     }
-    let expired = r#"[{"error":true,"exception":{"errorcode":"invalidsesskey"}}]"#;
-    assert!(matches!(
-        parse_course_state_json(expired),
-        Err(AppError::Unauthorized)
-    ));
+    for code in ["invalidsesskey", "servicerequireslogin"] {
+        let expired = format!(r#"[{{"error":true,"exception":{{"errorcode":"{code}"}}}}]"#);
+        assert!(
+            matches!(
+                parse_course_state_json(&expired),
+                Err(AppError::Unauthorized)
+            ),
+            "{code}"
+        );
+    }
 }
 
 #[test]

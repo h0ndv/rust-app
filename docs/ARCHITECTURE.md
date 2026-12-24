@@ -279,9 +279,13 @@ has a newer text and offers it.
 - **One session per activity.** Starting the editor again replaces the previous session for
   that activity.
 - **Per-activity in-flight claim.** `begin` refuses while any session of the activity is
-  writing, and `submit` claims atomically, so two windows cannot post twice. The claim is
-  never released; the session is removed when the flow ends.
-- The session owns the sesskey, the form action and hidden fields, the draft itemid, the
+  writing, and `submit` claims atomically, so two windows cannot post twice. The session is
+  removed when the flow ends, except when the login was gone: Moodle turned the request away
+  before writing, so the claim is released and the same text and files can be sent after
+  reconnecting.
+- **An open editor survives a reconnect.** The writes use the sesskey of the current Moodle
+  session instead of the one in the form.
+- The session owns the form action and hidden fields, the draft itemid, the
   upload repository, the limits, the accepted types, the statement and the comment target.
   The interface sees the form DTO and a session id; it never sees the sesskey, the hidden
   fields or the comment target.

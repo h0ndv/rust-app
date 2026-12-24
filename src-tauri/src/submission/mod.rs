@@ -424,7 +424,9 @@ impl SubmissionService {
     }
 
     /// Saves the draft, re-reads, and confirms it when Moodle kept a draft.
-    /// The session is consumed: a retry starts from `begin` again.
+    /// The session is consumed: a retry starts from `begin` again. Only a missing
+    /// login keeps it, because Moodle turns the request away before writing: the
+    /// student reconnects and sends the same text and files.
     pub async fn submit(
         &self,
         session_id: &str,
@@ -448,7 +450,10 @@ impl SubmissionService {
         };
 
         let run = self.run(&session, online_text, statement).await;
-        self.store.remove(session_id);
+        match run {
+            Err(AppError::Unauthorized) => self.store.release_submission(session_id),
+            _ => self.store.remove(session_id),
+        }
         run
     }
 
@@ -564,7 +569,6 @@ impl SubmissionService {
         let fields = save_fields(form, online_text);
         let form_target = FormTarget {
             action: form.action.clone(),
-            sesskey: form.sesskey.clone(),
         };
 
         let html = match self.client.save_submission(&form_target, &fields).await {
@@ -666,7 +670,6 @@ impl SubmissionService {
 
         let target = FormTarget {
             action: confirm.action.clone(),
-            sesskey: session.form.sesskey.clone(),
         };
 
         let final_html = match self.client.submit_for_grading(&target, &fields).await {
@@ -1004,7 +1007,6 @@ fn limit(value: Option<u64>) -> Option<i64> {
 
 fn upload_target(form: &SubmissionForm) -> UploadTarget {
     UploadTarget {
-        sesskey: form.sesskey.clone(),
         itemid: form.itemid.clone(),
         repo_id: form.repo_id.clone(),
         context_id: form.context_id,

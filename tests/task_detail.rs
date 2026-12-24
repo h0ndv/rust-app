@@ -21,6 +21,7 @@ use dioxus::prelude::*;
 use dioxus::router::components::HistoryProvider;
 use rust_app_ui::api::Api;
 use rust_app_ui::components::{TextArea, ToastStore};
+use rust_app_ui::error::ErrorKind;
 use rust_app_ui::features::task_detail::{
     DetailMode, EditorState, SUBMISSION_CODES, TaskDetailScreen, TaskDetailView,
     submission_code_key,
@@ -1335,6 +1336,42 @@ fn a_failed_submission_keeps_the_editor_data() {
     assert!(editor.form.is_some());
     assert_eq!(editor.text, "Texto previo");
     assert_eq!(editor.comment, "Mi comentario");
+}
+
+#[test]
+fn a_submit_without_a_login_goes_back_to_the_review_with_everything() {
+    let mut editor = EditorState::default();
+    editor.begin(editable_form(), None);
+    editor.uploaded(submission_file("nuevo.pdf"));
+    editor.text = "Mi respuesta".into();
+    editor.statement = true;
+    let before = editor.clone();
+
+    editor.submitting();
+    editor.submit_error(ErrorKind::Unauthorized, "sesión vencida".into());
+
+    assert_eq!(editor.mode, DetailMode::Review);
+    assert_eq!(
+        editor,
+        EditorState {
+            mode: DetailMode::Review,
+            ..before
+        }
+    );
+}
+
+#[test]
+fn any_other_submit_error_shows_a_failed_result() {
+    let mut editor = EditorState::default();
+    editor.begin(editable_form(), None);
+
+    editor.submitting();
+    editor.submit_error(ErrorKind::Network, "sin red".into());
+
+    assert_eq!(editor.mode, DetailMode::Result);
+    let outcome = editor.outcome.expect("a failed outcome");
+    assert_eq!(outcome.state, SubmitState::Failed);
+    assert_eq!(outcome.message.as_deref(), Some("sin red"));
 }
 
 #[test]

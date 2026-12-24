@@ -1,3 +1,4 @@
+use rust_app_lib::error::AppError;
 use rust_app_lib::moodle::assign::{
     parse_comments_json, parse_confirmation, parse_draft_files, parse_submission_form,
     parse_upload_outcome, upload_repository_id,
@@ -304,10 +305,23 @@ fn a_comment_payload_that_is_neither_a_list_nor_an_array_is_an_error() {
     assert_eq!(bare[0].time.as_deref(), Some("1"));
 }
 
+/// What every AJAX endpoint answers, with a 200, once the login is gone.
+const LOGGED_OUT: &str = r#"{"error":"Curso o actividad no accesible.","errorcode":"requireloginerror","stacktrace":null}"#;
+
+#[test]
+fn a_logged_out_answer_is_an_expired_session_not_a_refused_file() {
+    for result in [
+        parse_upload_outcome(LOGGED_OUT).map(|_| ()),
+        parse_draft_files(LOGGED_OUT).map(|_| ()),
+        upload_repository_id(LOGGED_OUT).map(|_| ()),
+    ] {
+        assert!(matches!(result, Err(AppError::Unauthorized)), "{result:?}");
+    }
+}
+
 #[test]
 fn upload_fields_name_the_repository_itemid_and_limits() {
     let target = rust_app_lib::moodle::assign::UploadTarget {
-        sesskey: "test-sesskey".into(),
         itemid: "111111".into(),
         repo_id: "5".into(),
         context_id: 999,
@@ -316,7 +330,8 @@ fn upload_fields_name_the_repository_itemid_and_limits() {
         accepted_types: vec![".pdf".into()],
     };
 
-    let fields = rust_app_lib::moodle::assign::upload_text_fields(&target, "entrega.pdf");
+    let fields =
+        rust_app_lib::moodle::assign::upload_text_fields(&target, "entrega.pdf", "test-sesskey");
 
     assert!(fields.contains(&("repo_id".into(), "5".into())));
     assert!(fields.contains(&("sesskey".into(), "test-sesskey".into())));
@@ -332,7 +347,6 @@ fn upload_fields_name_the_repository_itemid_and_limits() {
 #[test]
 fn a_target_without_limits_sends_the_unlimited_sentinel() {
     let target = rust_app_lib::moodle::assign::UploadTarget {
-        sesskey: "test-sesskey".into(),
         itemid: "111111".into(),
         repo_id: "5".into(),
         context_id: 999,
@@ -341,7 +355,8 @@ fn a_target_without_limits_sends_the_unlimited_sentinel() {
         accepted_types: Vec::new(),
     };
 
-    let fields = rust_app_lib::moodle::assign::upload_text_fields(&target, "entrega.pdf");
+    let fields =
+        rust_app_lib::moodle::assign::upload_text_fields(&target, "entrega.pdf", "test-sesskey");
 
     // An omitted `maxbytes` defaults to 0 and rejects every file.
     assert!(fields.contains(&("maxbytes".into(), "-1".into())));

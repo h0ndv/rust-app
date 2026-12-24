@@ -8,8 +8,8 @@ use serde_json::Value;
 use crate::error::AppError;
 use crate::moodle::models::{AssignmentState, MoodleFile};
 use crate::moodle::parser::{
-    files_from, parse_activity_dates, parse_description_attachments, parse_description_html,
-    parse_submission_state,
+    ensure_logged_in, files_from, parse_activity_dates, parse_description_attachments,
+    parse_description_html, parse_submission_state,
 };
 
 /// The comment plugin configuration embedded in the view page. The id and the
@@ -498,6 +498,7 @@ pub fn upload_repository_id(text: &str) -> Result<String, AppError> {
     let value: Value = serde_json::from_str(text).map_err(|error| {
         AppError::Parse(format!("the file picker answered invalid JSON: {error}"))
     })?;
+    ensure_logged_in(&value)?;
     if value.get("upload").and_then(Value::as_object).is_none() {
         return Err(AppError::Parse(
             "the file picker offered no upload repository".into(),
@@ -760,6 +761,7 @@ pub fn parse_confirmation(html: &str) -> Result<Option<ConfirmationForm>, AppErr
 pub fn parse_upload_outcome(json: &str) -> Result<UploadOutcome, AppError> {
     let value: Value = serde_json::from_str(json)
         .map_err(|error| AppError::Parse(format!("invalid upload response: {error}")))?;
+    ensure_logged_in(&value)?;
 
     if let Some(error) = value
         .get("error")
@@ -842,7 +844,6 @@ pub fn parse_comments_json(json: &str) -> Result<Vec<MoodleComment>, AppError> {
 /// config. Nothing here is derived from a file name or a user id.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UploadTarget {
-    pub sesskey: String,
     pub itemid: String,
     pub repo_id: String,
     pub context_id: i64,
@@ -856,7 +857,6 @@ pub struct UploadTarget {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FormTarget {
     pub action: String,
-    pub sesskey: String,
 }
 
 /// The text fields of `repository_ajax.php?action=upload`, minus the file
@@ -864,9 +864,13 @@ pub struct FormTarget {
 /// `maxbytes` to 0, which rejects every non-empty file, so "no limit" is
 /// spelled `-1` (Moodle's unlimited sentinel). `areamaxbytes` uses the same
 /// sentinel, matching its own default.
-pub fn upload_text_fields(target: &UploadTarget, file_name: &str) -> Vec<(String, String)> {
+pub fn upload_text_fields(
+    target: &UploadTarget,
+    file_name: &str,
+    sesskey: &str,
+) -> Vec<(String, String)> {
     let mut fields = vec![
-        ("sesskey".to_string(), target.sesskey.clone()),
+        ("sesskey".to_string(), sesskey.to_string()),
         ("repo_id".to_string(), target.repo_id.clone()),
         ("itemid".to_string(), target.itemid.clone()),
         ("ctx_id".to_string(), target.context_id.to_string()),
@@ -898,6 +902,7 @@ pub fn upload_text_fields(target: &UploadTarget, file_name: &str) -> Vec<(String
 pub fn parse_draft_files(json: &str) -> Result<Vec<DraftFile>, AppError> {
     let value: Value = serde_json::from_str(json)
         .map_err(|error| AppError::Parse(format!("invalid draft file list: {error}")))?;
+    ensure_logged_in(&value)?;
     let list = value
         .get("list")
         .and_then(Value::as_array)

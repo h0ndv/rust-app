@@ -11,7 +11,9 @@ use crate::moodle::models::{
     MoodleEvent, MoodleFile, MoodleGradeTotal, MoodleSection,
 };
 
-const LOGIN_ERRORS: [&str; 5] = [
+const LOGIN_ERRORS: [&str; 7] = [
+    "requireloginerror",
+    "servicerequireslogin",
     "invalidsesskey",
     "sessionexpired",
     "invalidlogin",
@@ -44,6 +46,15 @@ fn collapse(text: &str) -> String {
 
 fn text_of(element: ElementRef<'_>) -> String {
     collapse(&element.text().collect::<String>())
+}
+
+/// The file and comment endpoints answer a 200 with an `errorcode` when the
+/// login is gone, so the status alone would read as a refusal.
+pub fn ensure_logged_in(answer: &Value) -> Result<(), AppError> {
+    match answer.get("errorcode").and_then(Value::as_str) {
+        Some(code) if LOGIN_ERRORS.contains(&code) => Err(AppError::Unauthorized),
+        _ => Ok(()),
+    }
 }
 
 /// Moodle wraps the AJAX responses in an array with `error` and `data`.

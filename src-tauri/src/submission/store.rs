@@ -120,8 +120,18 @@ impl SubmissionStore {
             .any(|session| session.activity_id == activity_id && session.submitting)
     }
 
+    /// Gives the session back after a flow that wrote nothing.
+    pub fn release_submission(&self, session_id: &str) {
+        let mut map = self.guard();
+        Self::purge(&mut map);
+        if let Some(session) = map.get_mut(session_id) {
+            session.submitting = false;
+        }
+    }
+
     /// Marks the session as submitting and hands the caller its snapshot. The
-    /// flag is never cleared: the session is removed when the flow ends.
+    /// flag is only cleared by `release_submission`: any other flow removes the
+    /// session when it ends.
     pub fn claim_submission(&self, session_id: &str) -> SubmitClaim {
         let mut map = self.guard();
         Self::purge(&mut map);

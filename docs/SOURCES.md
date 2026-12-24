@@ -22,7 +22,9 @@ Content-Type: application/json
 [{"index": 0, "methodname": "<method>", "args": {...}}]
 ```
 
-`sesskey` lives in `M.cfg` on `/my/courses.php` and is cached in memory per client.
+`sesskey` lives in `M.cfg` on `/my/courses.php` and is cached in memory per client, tied to
+the `MoodleSession` cookie that issued it: a reconnect starts a new session and Moodle
+rejects the previous key there with `invalidsesskey`.
 
 **Methods used**
 
@@ -40,8 +42,10 @@ id, name, type and URL. Those pages repeat the general section, which had put 37
 in the wrong one.
 
 **Errors** arrive as `[{"error": true, "exception": {"errorcode": "requirelogin"}}]`.
-Codes `requirelogin`, `invalidsesskey`, `sessionexpired`, `invalidlogin` mean the
-session is gone and map to `Unauthorized`.
+Codes `servicerequireslogin`, `requirelogin`, `invalidsesskey`, `sessionexpired` and
+`invalidlogin` mean the session is gone and map to `Unauthorized`. The file and comment
+endpoints answer a 200 with `{"error": "<text>", "errorcode": "requireloginerror"}` instead,
+checked on 2026-12-23; without reading the code it looks like a refused file.
 
 ### HTML pages
 
@@ -118,8 +122,9 @@ presence is the editability gate. The parse keeps:
 hidden fields plus `files_filemanager` (the parsed itemid), `onlinetext_editor[text]` (the
 textarea escaped into paragraphs), `onlinetext_editor[format]`,
 `onlinetext_editor[itemid]`, `submissionstatement=1` when the form requires it, and
-`submitbutton=Guardar cambios`. The sesskey is appended when the page did not ship it, and
-an action pointing outside the Moodle origin is refused instead of sent.
+`submitbutton=Guardar cambios`. The sesskey is the one of the current session, not
+the one the form shipped, because the form outlives a reconnect; the draft itemid stays
+valid, since the draft area belongs to the user. An action pointing outside the Moodle origin is refused instead of sent.
 
 **Confirmation**: when the save answers with a draft, the app fetches
 `/mod/assign/view.php?id=<cmid>&action=submit`, takes the form that carries
