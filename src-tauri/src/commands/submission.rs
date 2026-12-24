@@ -1320,8 +1320,8 @@ mod tests {
 
     #[test]
     fn agent_picked_files_skip_directories_and_missing_paths() {
-        let folder = std::env::temp_dir().join("rust-app-agent-pick-test");
-        let _ = std::fs::remove_dir_all(&folder);
+        let folder =
+            std::env::temp_dir().join(format!("rust-app-agent-pick-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&folder).unwrap();
         let file = folder.join("agent_upload.txt");
         std::fs::write(&file, b"test").unwrap();

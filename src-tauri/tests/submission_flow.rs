@@ -366,9 +366,13 @@ impl SubmissionClient for FakeClient {
     }
 }
 
+/// The tests of this binary run at the same time and reuse names, so each call
+/// gets a path of its own.
 fn temp_file(name: &str, bytes: &[u8]) -> PathBuf {
-    let path =
-        std::env::temp_dir().join(format!("rust-app-submission-{}-{name}", std::process::id()));
+    let path = std::env::temp_dir().join(format!(
+        "rust-app-submission-{}-{name}",
+        uuid::Uuid::new_v4()
+    ));
     std::fs::write(&path, bytes).unwrap();
     path
 }
@@ -456,8 +460,7 @@ async fn upload_rejects_more_than_maxfiles() {
     let client_handle = Arc::clone(&client);
     let service = SubmissionService::new(client);
     let form = service.begin("assign:21944364", 21944364).await.unwrap();
-    let path = std::env::temp_dir().join("rust-app-extra.txt");
-    std::fs::write(&path, b"x").unwrap();
+    let path = temp_file("extra.txt", b"x");
 
     let error = service
         .upload_file(&form.session_id, &path)
@@ -469,7 +472,7 @@ async fn upload_rejects_more_than_maxfiles() {
         !client_handle.calls().iter().any(|call| call == "upload"),
         "the file must be rejected before the request"
     );
-    let _ = std::fs::remove_file(&path);
+    cleanup(&[path]);
 }
 
 #[tokio::test]
