@@ -154,13 +154,14 @@ and path of every login step.
 ## 7. Sync pipeline
 
 `SyncOrchestrator::run(trigger)` executes nine steps. Every source block has its own
-`Result`, so a failure is recorded and the run continues.
+`Result`, so a failure is recorded and the run continues. Steps 3 and 4 run at the same time
+as 5 and as 6: they are three servers, and Moodle alone takes longer than the other two.
 
 1. Reset the request budget, close stale `running` runs as `failed`, open a `sync_runs` row.
 2. Health of the three sources → `source_status`.
 3. Moodle: enrolled courses and the calendar (used as a due-date fallback for quizzes).
-4. Moodle: one page per section, then activities, assignments, attachments and
-   announcements, and one grade overview for the totals of every course.
+4. Moodle: one request for the sections of a course, then activities, assignments,
+   attachments and announcements, and one grade overview for the totals of every course.
 5. Ellucian: classes and the schedule for those classes.
 6. Banner: academic periods, levels and grades for the current period.
 7. Link catalogs (`link_courses`, `course_rows`, `course_groups`) and upsert them.
@@ -175,7 +176,8 @@ and path of every login step.
   new items and write an event in `events`.
 - **Nothing is deleted.** An item that stops appearing is archived after 7 days unseen,
   and only if its course synced successfully in the last hour.
-- **Budget.** 6 requests per second, 600 per run, 4 in flight. Exhausting the budget
+- **Budget.** 6 requests per second, 600 per run, 4 in flight. Downloads, task details and
+  submissions share the pace but not the 600, so they never run out of it. Exhausting the budget
   ends the run as `partial` without losing data.
 - **Cancellation.** A `CancellationToken` is checked between courses. Cancelling marks
   the run `partial` with the error `cancelada`.
@@ -184,9 +186,27 @@ and path of every login step.
 
 ### Measured cost
 
-8 courses, 238 requests, about 6 minutes on the real account. The design target is 60
-seconds. The known improvement is fetching section pages four at a time and reusing
-the course page that is currently requested twice.
+Real account, 8 courses, 2026-12-23: 301 s and 212 requests before the changes below, 60 and
+63 s (69 requests each) after them. The first run of the day also reads the 109 settled
+pages and has not been timed since. The design target is 60 seconds.
+
+- **Moodle serves one request at a time per session.** Four parallel reads of one page
+  answered after 1.7, 3.1, 4.4 and 5.8 s, so concurrency saves little and only fewer requests
+  make the sync faster.
+- **Settled pages are read once a day.** `url`, `quiz`, `feedback`, `h5pactivity`, `scorm`,
+  `forum` and `page` activities; `activities.page_read_at` dates the last read, so a file added
+  to a listed forum can take a day to appear. Folders are read on every run, and so is the news
+  forum, for the announcements.
+- **The news forum is looked up once a day.** Its link is on the course page, the heaviest one,
+  so `news_forums` keeps the address, or that the course has none. An address that stops
+  answering is looked up again in the same run; a forum added to a course without one can take
+  a day to appear.
+- **Assignments are read again while they can change.** On every run: submitted without a
+  grade, due within 14 days, overdue by less than 7, or without a due date. A graded one and
+  one long overdue keep the stored copy until their detail is opened. This rule reads
+  20 assignments on that account, about 24 s.
+- **No database work inside a page future.** Pages are read four at a time while earlier ones
+  are stored; a future that held a pool connection would starve that write.
 
 ## 8. Submission pipeline (the only write path)
 
@@ -353,6 +373,7 @@ checkpoint run after every sync.
 | `recent_searches` | The last five queries the user searched                       |
 | `schedule_events` | Weekly blocks with room, building and instructor              |
 | `announcements`   | Forum posts                                                   |
+| `news_forums`     | Where each course publishes them, looked up once a day        |
 | `events`          | Local novelty log used by Novedades                           |
 | `sync_runs`       | Result, duration, request count and per-source errors         |
 | `source_status`   | Last health check per source                                  |

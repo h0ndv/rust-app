@@ -2,7 +2,7 @@ use rust_app_lib::error::AppError;
 use rust_app_lib::moodle::models::AssignmentState;
 use rust_app_lib::moodle::parser::{
     parse_activity_dates, parse_announcements_html, parse_assignment_html, parse_calendar_json,
-    parse_course_html, parse_courses_json, parse_grade_overview_html, parse_news_forum_url,
+    parse_course_state_json, parse_courses_json, parse_grade_overview_html, parse_news_forum_url,
 };
 
 #[test]
@@ -28,33 +28,76 @@ fn parses_course_calendar() {
 }
 
 #[test]
-fn parses_section_with_activities() {
-    let html = include_str!("fixtures/moodle/course_821065_s3.html");
-    let section = parse_course_html(html, 3).unwrap();
+fn the_course_state_lists_every_section_with_its_own_activities() {
+    let json = include_str!("fixtures/moodle/course_state_821065.json");
+    let sections = parse_course_state_json(json).unwrap();
 
-    assert_eq!(section.name, "Unidad 2");
-    assert_eq!(section.activities.len(), 8);
+    let names: Vec<_> = sections.iter().map(|s| (s.id, s.name.as_str())).collect();
+    assert_eq!(names[0], (0, "General"));
+    assert_eq!(names[1], (1, "Inicio"));
+    assert_eq!(names[3], (3, "Unidad 2"));
+    assert_eq!(names.len(), 5);
 
-    // `label` items are content blocks with no link of their own: the invariant
-    // of name and URL only applies to linkable activities.
-    let linkable: Vec<_> = section
+    // The section page also rendered the general section, which used to land here.
+    let listed: Vec<_> = sections[3]
         .activities
         .iter()
         .filter(|activity| activity.modtype != "label")
+        .map(|activity| (activity.cmid, activity.name.as_str()))
         .collect();
-    assert_eq!(linkable.len(), 4);
-    assert!(
-        linkable
-            .iter()
-            .all(|a| a.cmid > 0 && !a.name.is_empty() && a.url.contains("/mod/"))
+    assert_eq!(sections[0].activities.len(), 1);
+    assert_eq!(listed.len(), 5);
+    assert_eq!(listed[0], (22_232_195, "Ejercicio 2.4"));
+    assert_eq!(
+        sections[3].activities[1].url,
+        "https://aulasvirtuales.santotomas.cl/mod/assign/view.php?id=22232195"
     );
-    assert!(linkable.iter().any(|a| a.name == "Ejercicio 2.4"));
-    assert!(linkable.iter().all(|a| a.modtype == "assign"));
 }
 
 #[test]
-fn empty_html_is_parse_error() {
-    assert!(matches!(parse_course_html("", 0), Err(AppError::Parse(_))));
+fn a_stealth_module_is_not_listed() {
+    let json = include_str!("fixtures/moodle/course_state_821065.json");
+    let sections = parse_course_state_json(json).unwrap();
+
+    assert!(json.contains("19644248"));
+    assert!(
+        sections
+            .iter()
+            .flat_map(|section| &section.activities)
+            .all(|activity| activity.cmid != 19_644_248)
+    );
+}
+
+#[test]
+fn the_course_state_decodes_escaped_names() {
+    let state = serde_json::json!({
+        "section": [{ "number": 2, "title": "I+D &amp; redes", "cmlist": ["7"] }],
+        "cm": [{ "id": "7", "name": " Taller  &lt;1&gt; ", "module": "assign", "stealth": false }],
+    });
+    let raw = serde_json::json!([{ "error": false, "data": state.to_string() }]).to_string();
+    let sections = parse_course_state_json(&raw).unwrap();
+
+    assert_eq!(sections[0].name, "I+D & redes");
+    assert_eq!(sections[0].activities[0].name, "Taller <1>");
+    assert_eq!(sections[0].activities[0].url, "");
+}
+
+#[test]
+fn a_course_state_without_its_lists_is_an_error() {
+    for raw in [
+        r#"[{"error":false,"data":"{}"}]"#,
+        r#"[{"error":false,"data":null}]"#,
+    ] {
+        assert!(matches!(
+            parse_course_state_json(raw),
+            Err(AppError::Parse(_))
+        ));
+    }
+    let expired = r#"[{"error":true,"exception":{"errorcode":"invalidsesskey"}}]"#;
+    assert!(matches!(
+        parse_course_state_json(expired),
+        Err(AppError::Unauthorized)
+    ));
 }
 
 #[test]

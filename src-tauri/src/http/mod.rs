@@ -20,7 +20,7 @@ const BODY_TIMEOUT: Duration = Duration::from_secs(30);
 const BINARY_TIMEOUT: Duration = Duration::from_secs(180);
 const PROGRESS_STEP: u64 = 256 * 1024;
 const MAX_REDIRECTS: usize = 10;
-const MAX_IN_FLIGHT: usize = 4;
+pub const MAX_IN_FLIGHT: usize = 4;
 
 /// `reqwest` cuts the wait for headers, not the body read: a huge PDF
 /// or a server that trickles would leave the run hanging forever.
@@ -160,6 +160,8 @@ pub struct HttpClient {
     client: Client,
     limiter: Arc<RateLimiter>,
     in_flight: Arc<Semaphore>,
+    /// Whether the requests count as part of the running sync.
+    metered: bool,
 }
 
 impl HttpClient {
@@ -175,6 +177,16 @@ impl HttpClient {
             client,
             limiter: Arc::new(RateLimiter::new(6, 600)),
             in_flight: Arc::new(Semaphore::new(MAX_IN_FLIGHT)),
+            metered: true,
+        }
+    }
+
+    /// The same pace and slots for what the student asks for: a download or a
+    /// submission is not part of a sync and must not run out of its budget.
+    pub fn unmetered(&self) -> Self {
+        Self {
+            metered: false,
+            ..self.clone()
         }
     }
 
@@ -262,7 +274,11 @@ impl HttpClient {
     }
 
     async fn send(&self, request: RequestBuilder) -> Result<Response, AppError> {
-        self.limiter.acquire().await?;
+        if self.metered {
+            self.limiter.acquire().await?;
+        } else {
+            self.limiter.pace().await;
+        }
 
         let _permit = self
             .in_flight
@@ -398,6 +414,16 @@ mod tests {
         let url = redirecting_server("/login/index.php?loginredirect=1").await;
         let result = HttpClient::new("rust-app-test").get(&url, "").await;
         assert!(matches!(result, Err(AppError::Unauthorized)));
+    }
+
+    #[tokio::test]
+    async fn only_the_metered_client_counts_its_requests() {
+        let url = redirecting_server("/login/index.php").await;
+        let sync = HttpClient::new("rust-app-test");
+        let _ = sync.unmetered().get(&url, "").await;
+        assert_eq!(sync.limiter().count(), 0);
+        let _ = sync.get(&url, "").await;
+        assert_eq!(sync.limiter().count(), 1);
     }
 
     #[tokio::test]

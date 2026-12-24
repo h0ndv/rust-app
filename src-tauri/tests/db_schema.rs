@@ -131,6 +131,7 @@ async fn creates_all_tables() {
         "course_links",
         "search_index",
         "recent_searches",
+        "news_forums",
         "grade_components",
         "submission_drafts",
     ] {

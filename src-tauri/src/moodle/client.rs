@@ -5,8 +5,6 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
 
-use futures::stream::{self, StreamExt, TryStreamExt};
-
 use crate::auth::{SessionManager, Source};
 use crate::error::AppError;
 use crate::http::HttpClient;
@@ -16,8 +14,8 @@ use crate::moodle::assign::{
     upload_repository_fields, upload_repository_id, upload_text_fields,
 };
 use crate::moodle::models::{
-    MoodleAnnouncement, MoodleAssignment, MoodleCourse, MoodleCourseContent, MoodleEvent,
-    MoodleGradeTotal, MoodleSection,
+    MoodleAnnouncement, MoodleAssignment, MoodleCourse, MoodleEvent, MoodleGradeTotal,
+    MoodleSection,
 };
 use crate::moodle::parser;
 
@@ -120,10 +118,7 @@ impl MoodleClient {
         if is_login_page(response.url().path()) {
             return Err(AppError::Unauthorized);
         }
-        let text = response
-            .text()
-            .await
-            .map_err(|e| AppError::Network(e.to_string()))?;
+        let text = crate::http::read_text(response).await?;
 
         if text.trim_start().starts_with('<') {
             return Err(AppError::Unauthorized);
@@ -165,69 +160,13 @@ impl MoodleClient {
     }
 
     pub async fn fetch_sections(&self, course_id: i64) -> Result<Vec<MoodleSection>, AppError> {
-        let first_page = self
-            .get_path(&format!("/course/view.php?id={course_id}"))
+        let body = self
+            .ajax(
+                "core_courseformat_get_state",
+                json!({ "courseid": course_id }),
+            )
             .await?;
-        self.parse_sections(course_id, &first_page).await
-    }
-
-    pub async fn fetch_course_content(
-        &self,
-        course_id: i64,
-    ) -> Result<MoodleCourseContent, AppError> {
-        let first_page = self
-            .get_path(&format!("/course/view.php?id={course_id}"))
-            .await?;
-        let sections = self.parse_sections(course_id, &first_page).await?;
-        let announcements = self.parse_announcements(&first_page).await;
-
-        Ok(MoodleCourseContent {
-            sections,
-            announcements,
-        })
-    }
-
-    async fn parse_sections(
-        &self,
-        course_id: i64,
-        first_page: &str,
-    ) -> Result<Vec<MoodleSection>, AppError> {
-        // Matches the HTTP client's in-flight limit so the pages do not
-        // queue behind a wider burst.
-        const CONCURRENCY: usize = 4;
-
-        let numbers = parser::parse_section_numbers(first_page);
-
-        let mut sections: Vec<(usize, MoodleSection)> =
-            stream::iter(numbers.iter().copied().enumerate())
-                .map(|(index, number)| async move {
-                    let html = if number == 0 {
-                        first_page.to_string()
-                    } else {
-                        self.get_path(&format!("/course/view.php?id={course_id}&section={number}"))
-                            .await?
-                    };
-                    let section = parser::parse_course_html(&html, number)?;
-                    Ok::<_, AppError>((index, section))
-                })
-                .buffer_unordered(CONCURRENCY)
-                .try_collect()
-                .await?;
-
-        sections.sort_by_key(|(index, _)| *index);
-        Ok(sections.into_iter().map(|(_, section)| section).collect())
-    }
-
-    async fn parse_announcements(
-        &self,
-        first_page: &str,
-    ) -> Result<Vec<MoodleAnnouncement>, AppError> {
-        let Some(forum_url) = parser::parse_news_forum_url(first_page) else {
-            return Ok(Vec::new());
-        };
-
-        let page = self.get_text(&forum_url).await?;
-        parser::parse_announcements_html(&page)
+        parser::parse_course_state_json(&body)
     }
 
     pub async fn fetch_assignment(&self, cmid: i64) -> Result<MoodleAssignment, AppError> {
@@ -267,14 +206,20 @@ impl MoodleClient {
         Ok(dest.to_path_buf())
     }
 
-    pub async fn fetch_announcements(
-        &self,
-        course_id: i64,
-    ) -> Result<Vec<MoodleAnnouncement>, AppError> {
+    /// `None` is a course without a news forum.
+    pub async fn fetch_news_forum(&self, course_id: i64) -> Result<Option<String>, AppError> {
         let html = self
             .get_path(&format!("/course/view.php?id={course_id}"))
             .await?;
-        self.parse_announcements(&html).await
+        Ok(parser::parse_news_forum_url(&html))
+    }
+
+    pub async fn fetch_announcements(
+        &self,
+        forum_url: &str,
+    ) -> Result<Vec<MoodleAnnouncement>, AppError> {
+        let page = self.get_text(forum_url).await?;
+        parser::parse_announcements_html(&page)
     }
 
     /// The per-user report may not exist in this installation: with no

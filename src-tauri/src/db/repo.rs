@@ -29,6 +29,13 @@ const UPSERT_COURSE: &str = "INSERT INTO courses (
         banner_url = excluded.banner_url,
         last_synced_at = COALESCE(excluded.last_synced_at, courses.last_synced_at)";
 
+/// Where a course publishes its announcements; no `url` means it has no forum.
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct NewsForum {
+    pub url: Option<String>,
+    pub checked_at: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct CourseDetailDto {
     pub group: CourseGroupDto,
@@ -51,6 +58,7 @@ pub struct ActivitySnapshot {
     pub due_at: Option<i64>,
     pub cutoff_at: Option<i64>,
     pub description: String,
+    pub page_read_at: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -795,13 +803,23 @@ impl Repo {
         .map(|_| ())
     }
 
+    pub async fn mark_page_read(&self, id: &str, read_at: &str) -> Result<(), AppError> {
+        sqlx::query("UPDATE activities SET page_read_at = ? WHERE id = ?")
+            .bind(read_at)
+            .bind(id)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| AppError::Internal(format!("could not date the page: {e}")))
+            .map(|_| ())
+    }
+
     /// Stored hash, submission state and page-derived values, to avoid
     /// re-requesting the page of an activity that did not change without
     /// losing what the last parse stored.
     pub async fn activity_state(&self, id: &str) -> Result<Option<ActivitySnapshot>, AppError> {
         sqlx::query_as(
             "SELECT content_hash, submitted, graded, grade, open_at, due_at, cutoff_at,
-                    description
+                    description, page_read_at
              FROM activities WHERE id = ?",
         )
         .bind(id)
@@ -875,6 +893,35 @@ impl Repo {
             .await
             .map_err(|e| AppError::Internal(format!("could not read the file: {e}")))?;
         Ok(count > 0)
+    }
+
+    pub async fn news_forum(&self, course_id: &str) -> Result<Option<NewsForum>, AppError> {
+        sqlx::query_as("SELECT url, checked_at FROM news_forums WHERE course_id = ?")
+            .bind(course_id)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|e| AppError::Internal(format!("could not read the news forum: {e}")))
+    }
+
+    pub async fn save_news_forum(
+        &self,
+        course_id: &str,
+        url: Option<&str>,
+        checked_at: &str,
+    ) -> Result<(), AppError> {
+        sqlx::query(
+            "INSERT INTO news_forums (course_id, url, checked_at) VALUES (?, ?, ?)
+             ON CONFLICT(course_id) DO UPDATE SET
+                url = excluded.url,
+                checked_at = excluded.checked_at",
+        )
+        .bind(course_id)
+        .bind(url)
+        .bind(checked_at)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| AppError::Internal(format!("could not save the news forum: {e}")))
+        .map(|_| ())
     }
 
     pub async fn announcement_exists(&self, id: &str) -> Result<bool, AppError> {

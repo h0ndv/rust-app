@@ -12,8 +12,8 @@ use crate::ellucian::models::{EllucianClass, InstructionalEvent};
 use crate::error::AppError;
 use crate::http::{HttpClient, RateLimiter};
 use crate::moodle::models::{
-    MoodleAnnouncement, MoodleAssignment, MoodleCourse, MoodleCourseContent, MoodleEvent,
-    MoodleFile, MoodleGradeTotal, MoodleSection,
+    MoodleAnnouncement, MoodleAssignment, MoodleCourse, MoodleEvent, MoodleFile, MoodleGradeTotal,
+    MoodleSection,
 };
 use crate::moodle::{MoodleClient, parser as moodle_parser};
 
@@ -32,16 +32,10 @@ pub trait MoodleSource: Send + Sync {
     async fn courses(&self) -> Result<Vec<MoodleCourse>, AppError>;
     async fn calendar(&self) -> Result<Vec<MoodleEvent>, AppError>;
     async fn sections(&self, course_id: i64) -> Result<Vec<MoodleSection>, AppError>;
-    async fn course_content(&self, course_id: i64) -> Result<MoodleCourseContent, AppError> {
-        let sections = self.sections(course_id).await?;
-        let announcements = self.announcements(course_id).await;
-        Ok(MoodleCourseContent {
-            sections,
-            announcements,
-        })
-    }
     async fn activity(&self, url: &str) -> Result<MoodleActivityPage, AppError>;
-    async fn announcements(&self, course_id: i64) -> Result<Vec<MoodleAnnouncement>, AppError>;
+    /// Where the course publishes its announcements, `None` when it has no forum.
+    async fn news_forum(&self, course_id: i64) -> Result<Option<String>, AppError>;
+    async fn announcements(&self, forum_url: &str) -> Result<Vec<MoodleAnnouncement>, AppError>;
     async fn grade_totals(&self) -> Result<Vec<MoodleGradeTotal>, AppError>;
     async fn download(&self, url: &str, dest: &std::path::Path) -> Result<PathBuf, AppError>;
 
@@ -101,6 +95,7 @@ pub struct SyncDeps {
 pub struct LiveSources {
     session: Arc<SessionManager>,
     moodle: MoodleClient,
+    downloads: MoodleClient,
     ellucian: EllucianClient,
     banner: BannerClient,
 }
@@ -108,12 +103,14 @@ pub struct LiveSources {
 impl LiveSources {
     pub fn new(http: HttpClient, session: Arc<SessionManager>) -> Self {
         let moodle = MoodleClient::new(http.clone(), Arc::clone(&session));
+        let downloads = MoodleClient::new(http.unmetered(), Arc::clone(&session));
         let ellucian = EllucianClient::new(http.clone(), Arc::clone(&session));
         let banner = BannerClient::new(http.clone(), Arc::clone(&session));
 
         Self {
             session,
             moodle,
+            downloads,
             ellucian,
             banner,
         }
@@ -138,10 +135,6 @@ impl MoodleSource for LiveSources {
         self.moodle.fetch_sections(course_id).await
     }
 
-    async fn course_content(&self, course_id: i64) -> Result<MoodleCourseContent, AppError> {
-        self.moodle.fetch_course_content(course_id).await
-    }
-
     async fn activity(&self, url: &str) -> Result<MoodleActivityPage, AppError> {
         let html = self.moodle.fetch_page(url).await?;
         let assignment = if url.contains("/mod/assign/") {
@@ -157,8 +150,12 @@ impl MoodleSource for LiveSources {
         })
     }
 
-    async fn announcements(&self, course_id: i64) -> Result<Vec<MoodleAnnouncement>, AppError> {
-        self.moodle.fetch_announcements(course_id).await
+    async fn news_forum(&self, course_id: i64) -> Result<Option<String>, AppError> {
+        self.moodle.fetch_news_forum(course_id).await
+    }
+
+    async fn announcements(&self, forum_url: &str) -> Result<Vec<MoodleAnnouncement>, AppError> {
+        self.moodle.fetch_announcements(forum_url).await
     }
 
     async fn grade_totals(&self) -> Result<Vec<MoodleGradeTotal>, AppError> {
@@ -166,7 +163,7 @@ impl MoodleSource for LiveSources {
     }
 
     async fn download(&self, url: &str, dest: &std::path::Path) -> Result<PathBuf, AppError> {
-        self.moodle.download_file(url, dest).await
+        self.downloads.download_file(url, dest).await
     }
 
     async fn download_with_progress(
@@ -175,7 +172,7 @@ impl MoodleSource for LiveSources {
         dest: &std::path::Path,
         on_progress: Arc<dyn Fn(u64, Option<u64>) + Send + Sync>,
     ) -> Result<PathBuf, AppError> {
-        self.moodle
+        self.downloads
             .download_file_with_progress(url, dest, on_progress)
             .await
     }

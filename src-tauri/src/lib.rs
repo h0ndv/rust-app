@@ -86,11 +86,11 @@ pub fn run() {
             let http = HttpClient::new(auth::USER_AGENT);
             let live = Arc::new(LiveSources::new(http.clone(), Arc::clone(&session)));
 
-            // The write side shares the same HTTP client and session as the
-            // sync, but lives behind its own client so a read path never
-            // reaches the submission methods.
+            // The write side shares the pace and the session of the sync, but
+            // lives behind its own client so a read path never reaches the
+            // submission methods.
             let submissions = Arc::new(SubmissionService::new(Arc::new(MoodleClient::new(
-                http.clone(),
+                http.unmetered(),
                 Arc::clone(&session),
             ))));
 

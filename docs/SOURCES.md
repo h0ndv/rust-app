@@ -31,6 +31,14 @@ Content-Type: application/json
 | `core_course_get_enrolled_courses_by_timeline_classification` | `{offset, limit, classification: "all", sort: "fullname", …}`               | `data.courses[]` with `id`, `fullname`, `shortname`, `coursecategory`                            |
 | `core_calendar_get_action_events_by_timesort`                 | `{limitnum: 50, timesortfrom, timesortto, limittononsuspendedevents: true}` | `data.events[]` with `name`, `modulename`, `instance` (cmid), `timesort`, `overdue`, `course.id` |
 
+`core_courseformat_get_state` takes `{courseid}` and answers a **JSON string** in `data`:
+`section[]` (`number`, `title`, `cmlist` with the module ids in order) and `cm[]` (`id`, `name`,
+`module`, `url`, `stealth`). It replaces one page per section. A `stealth`
+module is reachable by link but not listed on the course page, so it is skipped; the general
+section has a blank title. On 2026-12-23 it matched the 282 activities of the section pages in
+id, name, type and URL. Those pages repeat the general section, which had put 37 activities
+in the wrong one.
+
 **Errors** arrive as `[{"error": true, "exception": {"errorcode": "requirelogin"}}]`.
 Codes `requirelogin`, `invalidsesskey`, `sessionexpired`, `invalidlogin` mean the
 session is gone and map to `Unauthorized`.
@@ -39,13 +47,13 @@ session is gone and map to `Unauthorized`.
 
 | Page                                       | What to read                                                                                         |
 | ------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
-| `GET /course/view.php?id=<id>`             | Section names in `a[href*="#tabs-tree-start"]` (`title` attribute); section numbers from `section=N` |
-| `GET /course/view.php?id=<id>&section=<n>` | One section's activities                                                                             |
+| `GET /course/view.php?id=<id>`             | The news forum link, once a day                                                                      |
 | `GET /mod/assign/view.php?id=<cmid>`       | Submission status, dates, description, attachments                                                   |
 
-**Activity list**: `li.activity` elements with `id="module-<cmid>"`, a `modtype_*` class
-and a `data-activityname` attribute holding the visible name. There is **no
-`a.aalink`** in this Moodle 4.5 theme; the link is a plain `a[href]`.
+**Activity list** (used for the news forum): `li.activity` elements with
+`id="module-<cmid>"`, a `modtype_*` class and a `data-activityname` attribute holding the
+visible name. There is **no `a.aalink`** in this Moodle 4.5 theme; the link is a plain
+`a[href]`.
 
 **Assignment status**: the container is a `div.submissionstatustable` (not a table),
 with rows "Estado de la entrega" and "Estado de la calificación". Texts seen:

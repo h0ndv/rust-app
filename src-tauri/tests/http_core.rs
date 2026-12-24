@@ -45,6 +45,18 @@ async fn reset_run_enables_another_run() {
     limiter.acquire().await.unwrap();
 }
 
+#[tokio::test(start_paused = true)]
+async fn pacing_waits_its_turn_without_spending_the_run_budget() {
+    let limiter = RateLimiter::new(6, 1);
+    let start = tokio::time::Instant::now();
+    for _ in 0..7 {
+        limiter.pace().await;
+    }
+    assert!(start.elapsed() >= Duration::from_millis(990));
+    assert_eq!(limiter.count(), 0);
+    limiter.acquire().await.unwrap();
+}
+
 #[tokio::test]
 async fn invalid_url_is_network_error() {
     let client = HttpClient::new("rust-app-test");

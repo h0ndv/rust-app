@@ -26,9 +26,36 @@ struct FakeMoodle {
     calls: AtomicUsize,
     page_urls: std::sync::Mutex<Vec<String>>,
     fail_announcements: bool,
+    /// The course page has no news forum.
+    without_forum: bool,
+    /// Bumped to move the forum: the previous address then answers `NotFound`.
+    forum_moves: AtomicUsize,
+    /// `course` for a look at the course page, or the forum address read.
+    forum_reads: std::sync::Mutex<Vec<String>>,
     graded_page: bool,
+    /// Extra activities whose pages take a moment, to observe the concurrency.
+    slow_pages: usize,
+    /// Their module type; `page` by default.
+    slow_modtype: Option<&'static str>,
+    in_flight: AtomicUsize,
+    peak: AtomicUsize,
     /// Replaces the default published total.
     totals: std::sync::Mutex<Option<Vec<MoodleGradeTotal>>>,
+    meeting: Meeting,
+}
+
+/// A point the three sources must reach together. A run that reads one source
+/// after another never gets past it.
+type Meeting = Option<Arc<tokio::sync::Barrier>>;
+
+async fn meet(meeting: &Meeting) -> Result<(), AppError> {
+    let Some(barrier) = meeting else {
+        return Ok(());
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(5), barrier.wait())
+        .await
+        .map(|_| ())
+        .map_err(|_| AppError::Network("the other sources were not running".into()))
 }
 
 #[async_trait]
@@ -51,6 +78,7 @@ impl MoodleSource for FakeMoodle {
     }
 
     async fn sections(&self, _course_id: i64) -> Result<Vec<MoodleSection>, AppError> {
+        meet(&self.meeting).await?;
         let round = self.calls.fetch_add(1, Ordering::SeqCst);
         let mut activities = vec![MoodleActivity {
             cmid: 100,
@@ -68,6 +96,16 @@ impl MoodleSource for FakeMoodle {
             });
         }
 
+        activities.extend((0..self.slow_pages).map(|index| {
+            let cmid = 1_000 + index as i64;
+            MoodleActivity {
+                cmid,
+                name: format!("Lectura {index}"),
+                modtype: self.slow_modtype.unwrap_or("page").into(),
+                url: format!("https://aulasvirtuales.santotomas.cl/mod/page/view.php?id={cmid}"),
+            }
+        }));
+
         Ok(vec![MoodleSection {
             id: 3,
             name: "Unidad 2".into(),
@@ -77,6 +115,14 @@ impl MoodleSource for FakeMoodle {
 
     async fn activity(&self, url: &str) -> Result<MoodleActivityPage, AppError> {
         self.page_urls.lock().unwrap().push(url.to_string());
+        if self.slow_pages > 0 {
+            let now = self.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+            self.peak.fetch_max(now, Ordering::SeqCst);
+            // Later pages answer first, so the order must come from the sync.
+            let id: u64 = url.rsplit('=').next().unwrap().parse().unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(30 - (id % 10) * 2)).await;
+            self.in_flight.fetch_sub(1, Ordering::SeqCst);
+        }
         let assignment = if self.graded_page {
             MoodleAssignment {
                 state: AssignmentState::Submitted,
@@ -102,7 +148,8 @@ impl MoodleSource for FakeMoodle {
         };
 
         Ok(MoodleActivityPage {
-            assignment: Some(assignment),
+            // Like the live source: only an assignment page has a submission.
+            assignment: url.contains("/mod/assign/").then_some(assignment),
             description: "Enunciado del taller".into(),
             files: vec![MoodleFile {
                 name: "enunciado.pdf".into(),
@@ -114,11 +161,26 @@ impl MoodleSource for FakeMoodle {
         })
     }
 
-    async fn announcements(&self, _course_id: i64) -> Result<Vec<MoodleAnnouncement>, AppError> {
+    async fn news_forum(&self, _course_id: i64) -> Result<Option<String>, AppError> {
+        self.forum_reads.lock().unwrap().push("course".into());
+        Ok((!self.without_forum).then(|| self.forum_url()))
+    }
+
+    async fn announcements(&self, forum_url: &str) -> Result<Vec<MoodleAnnouncement>, AppError> {
+        self.forum_reads.lock().unwrap().push(forum_url.into());
         if self.fail_announcements {
             return Err(AppError::Parse("foro sin respuesta".into()));
         }
-        Ok(Vec::new())
+        if forum_url != self.forum_url() {
+            return Err(AppError::NotFound);
+        }
+        Ok(vec![MoodleAnnouncement {
+            id: Some(1),
+            title: "Cambio de sala".into(),
+            body: String::new(),
+            url: None,
+            published_at: None,
+        }])
     }
 
     async fn grade_totals(&self) -> Result<Vec<MoodleGradeTotal>, AppError> {
@@ -131,6 +193,12 @@ impl MoodleSource for FakeMoodle {
     }
 }
 
+impl FakeMoodle {
+    fn forum_url(&self) -> String {
+        format!("forum-{}", self.forum_moves.load(Ordering::SeqCst))
+    }
+}
+
 /// The report pads the name with extra spaces, which must not break the match.
 fn overview_row(total: Option<f64>) -> MoodleGradeTotal {
     MoodleGradeTotal {
@@ -139,7 +207,10 @@ fn overview_row(total: Option<f64>) -> MoodleGradeTotal {
     }
 }
 
-struct FakeEllucian;
+#[derive(Default)]
+struct FakeEllucian {
+    meeting: Meeting,
+}
 
 #[async_trait]
 impl EllucianSource for FakeEllucian {
@@ -148,6 +219,7 @@ impl EllucianSource for FakeEllucian {
     }
 
     async fn classes(&self) -> Result<Vec<EllucianClass>, AppError> {
+        meet(&self.meeting).await?;
         Ok(vec![EllucianClass {
             section_id: "sec-1".into(),
             crn: "30061".into(),
@@ -195,6 +267,7 @@ struct FakeBanner {
     rows: Vec<(String, bool)>,
     plan: std::sync::Mutex<ComponentPlan>,
     component_calls: std::sync::Mutex<Vec<String>>,
+    meeting: Meeting,
 }
 
 impl FakeBanner {
@@ -204,6 +277,7 @@ impl FakeBanner {
             rows: vec![("30061".into(), true)],
             plan: std::sync::Mutex::new([("30061".to_string(), vec![Ok(3)])].into_iter().collect()),
             component_calls: std::sync::Mutex::new(Vec::new()),
+            meeting: None,
         }
     }
 
@@ -265,6 +339,7 @@ impl BannerSource for FakeBanner {
     }
 
     async fn periods(&self) -> Result<Vec<BannerOption>, AppError> {
+        meet(&self.meeting).await?;
         Ok(vec![
             BannerOption {
                 code: "-1".into(),
@@ -343,13 +418,21 @@ async fn test_state_with_sources(
     moodle: Arc<dyn MoodleSource>,
     banner: Arc<dyn BannerSource>,
 ) -> AppState {
+    test_state_with_all(moodle, Arc::new(FakeEllucian::default()), banner).await
+}
+
+async fn test_state_with_all(
+    moodle: Arc<dyn MoodleSource>,
+    ellucian: Arc<dyn EllucianSource>,
+    banner: Arc<dyn BannerSource>,
+) -> AppState {
     let pool = connect(Path::new(":memory:")).await.unwrap();
     migrate(&pool).await.unwrap();
     let repo = Repo::new(pool.clone());
 
     let deps = SyncDeps {
         moodle,
-        ellucian: Arc::new(FakeEllucian),
+        ellucian,
         banner,
         repo: repo.clone(),
         limiter: Arc::new(RateLimiter::new(6, 600)),
@@ -382,6 +465,218 @@ async fn status_is_terminal_after_run() {
     let status = state.sync.status();
     assert_eq!(status.state, SyncStatusKind::Ok);
     assert_eq!(status.progress, 100);
+}
+
+#[tokio::test]
+async fn activity_pages_are_read_four_at_a_time_and_stored_in_order() {
+    let moodle = Arc::new(FakeMoodle {
+        slow_pages: 12,
+        ..Default::default()
+    });
+    let state = test_state_with_moodle(moodle.clone()).await;
+
+    let run = state.sync.run(SyncTrigger::Manual).await.unwrap();
+
+    assert_eq!(run.status, SyncStatusKind::Ok);
+    assert_eq!(moodle.peak.load(Ordering::SeqCst), 4);
+    let stored: Vec<i64> = sqlx::query_scalar("SELECT cmid FROM activities ORDER BY rowid")
+        .fetch_all(&state.pool)
+        .await
+        .unwrap();
+    let expected: Vec<i64> = std::iter::once(100).chain(1_000..1_012).collect();
+    assert_eq!(stored, expected);
+}
+
+/// Page reads of each run for three activities of `modtype`; the third run
+/// happens a day after the pages were read.
+async fn page_reads_per_run(modtype: &'static str) -> [usize; 3] {
+    let moodle = Arc::new(FakeMoodle {
+        slow_pages: 3,
+        slow_modtype: Some(modtype),
+        ..Default::default()
+    });
+    let state = test_state_with_moodle(moodle.clone()).await;
+    let mut reads = [0; 3];
+
+    for (index, run) in reads.iter_mut().enumerate() {
+        if index == 2 {
+            sqlx::query("UPDATE activities SET page_read_at = ? WHERE modtype = ?")
+                .bind((chrono::Utc::now() - chrono::Duration::hours(25)).to_rfc3339())
+                .bind(modtype)
+                .execute(&state.pool)
+                .await
+                .unwrap();
+        }
+        moodle.page_urls.lock().unwrap().clear();
+        state.sync.run(SyncTrigger::Manual).await.unwrap();
+        *run = moodle
+            .page_urls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|url| url.contains("id=100") && !url.ends_with("id=100"))
+            .count();
+    }
+    reads
+}
+
+#[tokio::test]
+async fn the_three_sources_are_read_at_the_same_time() {
+    let meeting: Meeting = Some(Arc::new(tokio::sync::Barrier::new(3)));
+    let state = test_state_with_all(
+        Arc::new(FakeMoodle {
+            meeting: meeting.clone(),
+            ..Default::default()
+        }),
+        Arc::new(FakeEllucian {
+            meeting: meeting.clone(),
+        }),
+        Arc::new(FakeBanner {
+            meeting,
+            ..FakeBanner::published()
+        }),
+    )
+    .await;
+
+    let run = state.sync.run(SyncTrigger::Manual).await.unwrap();
+
+    assert_eq!(run.status, SyncStatusKind::Ok);
+}
+
+#[tokio::test]
+async fn settled_pages_are_read_once_a_day() {
+    for modtype in ["url", "forum", "page"] {
+        assert_eq!(page_reads_per_run(modtype).await, [3, 0, 3], "{modtype}");
+    }
+}
+
+/// What a run asked for to get the announcements.
+async fn forum_reads(state: &AppState, moodle: &FakeMoodle) -> Vec<String> {
+    moodle.forum_reads.lock().unwrap().clear();
+    let run = state.sync.run(SyncTrigger::Manual).await.unwrap();
+    assert_eq!(run.status, SyncStatusKind::Ok);
+    moodle.forum_reads.lock().unwrap().clone()
+}
+
+#[tokio::test]
+async fn the_news_forum_is_looked_up_once_a_day_and_read_on_every_run() {
+    let moodle = Arc::new(FakeMoodle::default());
+    let state = test_state_with_moodle(moodle.clone()).await;
+
+    assert_eq!(forum_reads(&state, &moodle).await, ["course", "forum-0"]);
+    assert_eq!(forum_reads(&state, &moodle).await, ["forum-0"]);
+
+    sqlx::query("UPDATE news_forums SET checked_at = ?")
+        .bind((chrono::Utc::now() - chrono::Duration::hours(25)).to_rfc3339())
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    assert_eq!(forum_reads(&state, &moodle).await, ["course", "forum-0"]);
+}
+
+#[tokio::test]
+async fn a_course_without_a_news_forum_is_not_searched_again_that_day() {
+    let moodle = Arc::new(FakeMoodle {
+        without_forum: true,
+        ..Default::default()
+    });
+    let state = test_state_with_moodle(moodle.clone()).await;
+
+    assert_eq!(forum_reads(&state, &moodle).await, ["course"]);
+    assert!(forum_reads(&state, &moodle).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_news_forum_that_is_gone_is_looked_up_at_once() {
+    let moodle = Arc::new(FakeMoodle::default());
+    let state = test_state_with_moodle(moodle.clone()).await;
+    forum_reads(&state, &moodle).await;
+
+    moodle.forum_moves.fetch_add(1, Ordering::SeqCst);
+
+    assert_eq!(
+        forum_reads(&state, &moodle).await,
+        ["forum-0", "course", "forum-1"]
+    );
+    assert_eq!(forum_reads(&state, &moodle).await, ["forum-1"]);
+}
+
+#[tokio::test]
+async fn folders_are_read_on_every_run() {
+    assert_eq!(page_reads_per_run("folder").await, [3, 3, 3]);
+}
+
+/// Whether a second run reads the assignment page again after the first one
+/// stored it as `(submitted, graded, days until due)`.
+async fn rereads_assignment(submitted: bool, graded: bool, due_in_days: Option<i64>) -> bool {
+    let moodle = Arc::new(FakeMoodle::default());
+    let state = test_state_with_moodle(moodle.clone()).await;
+    state.sync.run(SyncTrigger::Manual).await.unwrap();
+
+    let due =
+        due_in_days.map(|days| (chrono::Utc::now() + chrono::Duration::days(days)).timestamp());
+    sqlx::query(
+        "UPDATE activities SET submitted = ?, graded = ?, grade = 6.0, due_at = ? WHERE cmid = 100",
+    )
+    .bind(submitted)
+    .bind(graded)
+    .bind(due)
+    .execute(&state.pool)
+    .await
+    .unwrap();
+    moodle.page_urls.lock().unwrap().clear();
+    state.sync.run(SyncTrigger::Manual).await.unwrap();
+
+    let urls = moodle.page_urls.lock().unwrap();
+    urls.iter().any(|url| url.ends_with("id=100"))
+}
+
+#[tokio::test]
+async fn only_assignments_that_can_change_are_read_again() {
+    assert!(
+        rereads_assignment(true, false, Some(-90)).await,
+        "waits for a grade"
+    );
+    assert!(rereads_assignment(false, false, Some(3)).await, "due soon");
+    assert!(
+        rereads_assignment(false, false, Some(-3)).await,
+        "just overdue"
+    );
+    assert!(rereads_assignment(false, false, None).await, "no due date");
+
+    assert!(!rereads_assignment(true, true, Some(3)).await, "graded");
+    assert!(
+        !rereads_assignment(false, false, Some(30)).await,
+        "far away"
+    );
+    assert!(
+        !rereads_assignment(false, false, Some(-30)).await,
+        "long overdue"
+    );
+}
+
+#[tokio::test]
+async fn a_grade_published_after_the_first_sync_arrives() {
+    let moodle = Arc::new(FakeMoodle {
+        graded_page: true,
+        ..Default::default()
+    });
+    let state = test_state_with_moodle(moodle).await;
+    state.sync.run(SyncTrigger::Manual).await.unwrap();
+    sqlx::query("UPDATE activities SET graded = 0, grade = NULL, status = 'submitted'")
+        .execute(&state.pool)
+        .await
+        .unwrap();
+
+    state.sync.run(SyncTrigger::Manual).await.unwrap();
+
+    let (grade, status): (Option<f64>, String) =
+        sqlx::query_as("SELECT grade, status FROM activities WHERE cmid = 100")
+            .fetch_one(&state.pool)
+            .await
+            .unwrap();
+    assert_eq!(grade, Some(5.5));
+    assert_eq!(status, "graded");
 }
 
 async fn moodle_totals(state: &AppState) -> Vec<Option<f64>> {

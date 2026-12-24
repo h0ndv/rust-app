@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use chrono::{Local, NaiveDate, TimeZone};
 use regex::Regex;
 use scraper::{ElementRef, Html, Selector};
@@ -136,126 +138,71 @@ pub fn parse_calendar_json(raw: &str) -> Result<Vec<MoodleEvent>, AppError> {
     Ok(out)
 }
 
-pub fn parse_section_numbers(html: &str) -> Vec<i64> {
-    let doc = Html::parse_document(html);
-    let mut numbers = std::collections::BTreeSet::from([0_i64]);
+/// `core_courseformat_get_state`: every section and module of a course in one
+/// answer, encoded as a JSON string inside the AJAX envelope.
+pub fn parse_course_state_json(raw: &str) -> Result<Vec<MoodleSection>, AppError> {
+    let payload = ajax_payload(raw)?;
+    let state: Value = payload
+        .pointer("/0/data")
+        .and_then(Value::as_str)
+        .and_then(|data| serde_json::from_str(data).ok())
+        .ok_or_else(|| AppError::Parse("Moodle did not return the course state".into()))?;
+    let list = |key: &str| {
+        state
+            .get(key)
+            .and_then(Value::as_array)
+            .ok_or_else(|| AppError::Parse(format!("the course state has no {key} list")))
+    };
 
-    let link = selector("a[href]");
-    for anchor in doc.select(&link) {
-        if let Some(number) = anchor
-            .value()
-            .attr("href")
-            .and_then(section_of_href)
-            .filter(|n| *n > 0)
-        {
-            numbers.insert(number);
-        }
-    }
-    numbers.into_iter().collect()
-}
+    // A stealth module is reachable by link but the course page does not list it.
+    let modules: HashMap<i64, &Value> = list("cm")?
+        .iter()
+        .filter(|module| module.get("stealth").and_then(Value::as_bool) != Some(true))
+        .filter_map(|module| Some((as_i64(module.get("id"))?, module)))
+        .collect();
 
-fn section_of_href(href: &str) -> Option<i64> {
-    let regex = Regex::new(r"section=(\d+)").expect("valid regex");
-    regex
-        .captures(href)
-        .and_then(|caps| caps.get(1))
-        .and_then(|m| m.as_str().parse().ok())
-}
-
-fn section_name(doc: &Html, section: i64) -> String {
-    let link = selector("a[href*=\"#tabs-tree-start\"]");
-    for anchor in doc.select(&link) {
-        let href = anchor.value().attr("href").unwrap_or("");
-        if section_of_href(href) != Some(section) {
-            continue;
-        }
-        let title = anchor.value().attr("title").unwrap_or("").trim();
-        if !title.is_empty() {
-            return title.to_string();
-        }
-        let text = text_of(anchor);
-        if !text.is_empty() {
-            return text;
-        }
-    }
-    if section == 0 {
-        "General".to_string()
-    } else {
-        format!("Section {section}")
-    }
-}
-
-/// A course page renders a single section, but the tabs
-/// carry the name of all of them.
-pub fn parse_course_html(html: &str, section: i64) -> Result<MoodleSection, AppError> {
-    if html.trim().is_empty() {
-        return Err(AppError::Parse("empty HTML".into()));
-    }
-
-    let doc = Html::parse_document(html);
-    let item_selector = selector("li.activity");
-    let name_selector = selector("[data-activityname]");
-    let anchor_selector = selector("a[href]");
-    let module_regex = Regex::new(r"^module-(\d+)$").expect("valid regex");
-
-    let mut activities = Vec::new();
-    for item in doc.select(&item_selector) {
-        let Some(cmid) = item
-            .value()
-            .attr("id")
-            .and_then(|id| module_regex.captures(id))
-            .and_then(|caps| caps.get(1))
-            .and_then(|m| m.as_str().parse::<i64>().ok())
-        else {
+    let mut sections = Vec::new();
+    for section in list("section")? {
+        let Some(number) = as_i64(section.get("number")) else {
             continue;
         };
-
-        let class = item.value().attr("class").unwrap_or("");
-        let modtype = class
-            .split_whitespace()
-            .find_map(|token| token.strip_prefix("modtype_"))
-            .unwrap_or_default()
-            .to_string();
-
-        let url = item
-            .select(&anchor_selector)
-            .filter_map(|anchor| anchor.value().attr("href"))
-            .find(|href| href.contains("/mod/") || href.contains("/course/mod.php"))
-            .unwrap_or_default()
-            .to_string();
-
-        let name = item
-            .select(&name_selector)
-            .next()
-            .and_then(|element| element.value().attr("data-activityname"))
-            .map(collapse)
-            .filter(|value| !value.is_empty())
-            .or_else(|| {
-                item.select(&anchor_selector)
-                    .find(|anchor| {
-                        anchor
-                            .value()
-                            .attr("href")
-                            .is_some_and(|h| h.contains("/mod/"))
-                    })
-                    .map(text_of)
-                    .filter(|value| !value.is_empty())
+        let activities = section
+            .get("cmlist")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|id| {
+                let cmid = as_i64(Some(id))?;
+                let module = modules.get(&cmid)?;
+                Some(MoodleActivity {
+                    cmid,
+                    name: plain_text(module.get("name")),
+                    modtype: as_string(module.get("module")),
+                    url: as_string(module.get("url")),
+                })
             })
-            .unwrap_or_default();
+            .collect();
 
-        activities.push(MoodleActivity {
-            cmid,
-            name,
-            modtype,
-            url,
+        sections.push(MoodleSection {
+            id: number,
+            name: section_name(plain_text(section.get("title")), number),
+            activities,
         });
     }
+    Ok(sections)
+}
 
-    Ok(MoodleSection {
-        id: section,
-        name: section_name(&doc, section),
-        activities,
-    })
+/// Moodle formats names for HTML, so one with `&` or `<` can come escaped.
+fn plain_text(value: Option<&Value>) -> String {
+    text_of(Html::parse_fragment(&as_string(value)).root_element())
+}
+
+fn section_name(title: String, number: i64) -> String {
+    match (title.is_empty(), number) {
+        (false, _) => title,
+        (true, 0) => "General".to_string(),
+        (true, _) => format!("Section {number}"),
+    }
 }
 
 const NEWS_FORUM_KEYS: [&str; 4] = ["novedad", "anuncio", "aviso", "announcement"];
@@ -687,9 +634,7 @@ mod tests {
 
     #[test]
     fn names_unnamed_sections_in_english() {
-        let doc = Html::parse_document(r#"<a href="?id=1&section=2#tabs-tree-start"></a>"#);
-
-        assert_eq!(section_name(&doc, 2), "Section 2");
-        assert_eq!(section_name(&doc, 0), "General");
+        assert_eq!(section_name(String::new(), 2), "Section 2");
+        assert_eq!(section_name(String::new(), 0), "General");
     }
 }

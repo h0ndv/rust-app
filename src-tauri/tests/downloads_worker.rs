@@ -37,7 +37,11 @@ impl MoodleSource for FakeMoodle {
         unreachable!("the worker never reads an activity")
     }
 
-    async fn announcements(&self, _course_id: i64) -> Result<Vec<MoodleAnnouncement>, AppError> {
+    async fn news_forum(&self, _course_id: i64) -> Result<Option<String>, AppError> {
+        unreachable!("the worker never looks for a forum")
+    }
+
+    async fn announcements(&self, _forum_url: &str) -> Result<Vec<MoodleAnnouncement>, AppError> {
         unreachable!("the worker never reads announcements")
     }
 
@@ -175,9 +179,12 @@ async fn a_failed_download_reports_the_error_without_marking_the_file() {
         async fn activity(&self, _url: &str) -> Result<MoodleActivityPage, AppError> {
             unreachable!()
         }
+        async fn news_forum(&self, _course_id: i64) -> Result<Option<String>, AppError> {
+            unreachable!()
+        }
         async fn announcements(
             &self,
-            _course_id: i64,
+            _forum_url: &str,
         ) -> Result<Vec<MoodleAnnouncement>, AppError> {
             unreachable!()
         }

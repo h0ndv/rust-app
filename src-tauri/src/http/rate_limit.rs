@@ -24,11 +24,17 @@ impl RateLimiter {
         }
     }
 
+    /// A request of the sync: it spends the run's budget, then waits its turn.
     pub async fn acquire(&self) -> Result<(), AppError> {
         if self.used.fetch_add(1, Ordering::SeqCst) >= self.max_per_run {
             return Err(AppError::RateLimited);
         }
+        self.pace().await;
+        Ok(())
+    }
 
+    /// Waits for the next slot without counting against the run.
+    pub async fn pace(&self) {
         let mut next_slot = self.next_slot.lock().await;
         let now = Instant::now();
         let slot = if *next_slot > now { *next_slot } else { now };
@@ -38,7 +44,6 @@ impl RateLimiter {
         if slot > now {
             tokio::time::sleep_until(slot).await;
         }
-        Ok(())
     }
 
     pub fn reset_run(&self) {

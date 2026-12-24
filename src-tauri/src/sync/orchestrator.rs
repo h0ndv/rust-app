@@ -5,24 +5,93 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use chrono::Utc;
+use futures::stream::{self, StreamExt};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::auth::Source;
-use crate::banner::models::BannerGrade;
+use crate::banner::models::{BannerComponent, BannerGrade};
 use crate::db::linking::{course_groups, course_rows, link_courses, shortname_term};
 use crate::db::models::{
     Activity, Announcement, FileItem, GradeComponent, GradeGpa, GradeItem, GradeTotal,
     ScheduleEvent, SourceStatus,
 };
+use crate::db::repo::ActivitySnapshot;
 use crate::ellucian::models::{EllucianClass, InstructionalEvent};
 use crate::error::AppError;
-use crate::moodle::models::{MoodleActivity, MoodleCourse, MoodleEvent, MoodleFile};
+use crate::http::MAX_IN_FLIGHT;
+use crate::moodle::models::{
+    MoodleActivity, MoodleAnnouncement, MoodleCourse, MoodleEvent, MoodleFile,
+};
 use crate::sync::diff;
 use crate::sync::sources::{MoodleActivityPage, SyncDeps};
 use crate::sync::{SyncEvent, SyncRun, SyncStatus, SyncStatusKind, SyncTrigger};
 
-const PROGRESS_STEPS: u8 = 9;
+const PROGRESS_STEPS: u8 = 7;
+
+/// Their pages rarely change, so once a day is enough. A new or renamed
+/// activity is still read at once, because its hash changes.
+const SETTLED_PAGES: [&str; 7] = [
+    "url",
+    "quiz",
+    "feedback",
+    "h5pactivity",
+    "scorm",
+    "forum",
+    "page",
+];
+const SETTLED_PAGE_AGE: chrono::Duration = chrono::Duration::hours(24);
+
+/// An assignment without a grade is read on every run while its page is likely to
+/// change: it waits for a grade, or its due date is near enough to submit.
+const DUE_SOON: chrono::Duration = chrono::Duration::days(14);
+const JUST_OVERDUE: chrono::Duration = chrono::Duration::days(7);
+
+fn awaits_changes(state: &ActivitySnapshot, now: chrono::DateTime<Utc>) -> bool {
+    match (state.graded, state.submitted) {
+        (Some(true), _) | (_, None) => false,
+        (_, Some(true)) => true,
+        (_, Some(false)) => state.due_at.is_none_or(|due| {
+            ((now - JUST_OVERDUE).timestamp()..=(now + DUE_SOON).timestamp()).contains(&due)
+        }),
+    }
+}
+
+fn read_recently(read_at: Option<&str>, now: chrono::DateTime<Utc>) -> bool {
+    read_at
+        .and_then(|value| chrono::DateTime::parse_from_rfc3339(value).ok())
+        .is_some_and(|read| now.signed_duration_since(read) < SETTLED_PAGE_AGE)
+}
+
+#[derive(Default)]
+struct MoodleRun {
+    courses: Vec<MoodleCourse>,
+    synced: Vec<String>,
+    reached: bool,
+    errors: Vec<String>,
+}
+
+#[derive(Default)]
+struct EllucianRun {
+    classes: Vec<EllucianClass>,
+    schedule: Vec<InstructionalEvent>,
+    reached: bool,
+    errors: Vec<String>,
+}
+
+#[derive(Default)]
+struct BannerRun {
+    grades: Vec<BannerGrade>,
+    components: Vec<CourseComponents>,
+    reached: bool,
+    errors: Vec<String>,
+}
+
+struct CourseComponents {
+    term: String,
+    crn: String,
+    fetched: Result<Vec<BannerComponent>, AppError>,
+}
 
 fn progress(step: u8) -> u8 {
     ((u32::from(step) * 100) / u32::from(PROGRESS_STEPS)).min(100) as u8
@@ -246,82 +315,26 @@ impl SyncOrchestrator {
         step += 1;
         self.publish(progress(step), None, errors.clone());
 
-        let mut moodle_courses: Vec<MoodleCourse> = Vec::new();
-        let mut calendar: HashMap<i64, i64> = HashMap::new();
-
-        if let Err(error) = self.forced(Source::Moodle) {
-            errors.push(format!("moodle: {error}"));
-        } else {
-            match self.deps.moodle.courses().await {
-                Ok(courses) => {
-                    moodle_courses = courses;
-                    successes += 1;
-                }
-                Err(error) => errors.push(format!("moodle courses: {error}")),
-            }
-            match self.deps.moodle.calendar().await {
-                Ok(events) => {
-                    calendar = due_dates(&events);
-                }
-                Err(error) => errors.push(format!("moodle calendar: {error}")),
-            }
+        // Three different servers: the slow one is Moodle, which answers one
+        // request at a time, so the other two cost nothing next to it.
+        let (moodle, ellucian, banner) = tokio::join!(
+            self.sync_moodle(&token, errors.clone()),
+            self.fetch_ellucian(),
+            self.fetch_banner(),
+        );
+        for (reached, source_errors) in [
+            (moodle.reached, moodle.errors),
+            (ellucian.reached, ellucian.errors),
+            (banner.reached, banner.errors),
+        ] {
+            successes += usize::from(reached);
+            errors.extend(source_errors);
         }
-        step += 1;
-        self.publish(progress(step), Some(Source::Moodle), errors.clone());
-
-        let mut synced_courses: Vec<String> = Vec::new();
-        for course in &moodle_courses {
-            if token.is_cancelled() {
-                errors.push("cancelled".into());
-                break;
-            }
-            if let Err(error) = self.sync_course(course, &calendar, &mut errors).await {
-                errors.push(format!("moodle course {}: {error}", course.id));
-                continue;
-            }
-            synced_courses.push(format!("moodle:{}", course.id));
-        }
-        if !moodle_courses.is_empty() && !token.is_cancelled() {
-            self.persist_moodle_totals(&moodle_courses, &mut errors)
-                .await;
-        }
-        step += 1;
-        self.publish(progress(step), Some(Source::Moodle), errors.clone());
-
-        let mut classes: Vec<EllucianClass> = Vec::new();
-        let mut schedule: Vec<InstructionalEvent> = Vec::new();
-        if let Err(error) = self.forced(Source::Ellucian) {
-            errors.push(format!("ellucian: {error}"));
-        } else {
-            match self.deps.ellucian.classes().await {
-                Ok(fetched) => {
-                    classes = fetched;
-                    successes += 1;
-                    match self.deps.ellucian.schedule(&classes).await {
-                        Ok(events) => schedule = events,
-                        Err(error) => errors.push(format!("ellucian schedule: {error}")),
-                    }
-                }
-                Err(error) => errors.push(format!("ellucian classes: {error}")),
-            }
-        }
-        step += 1;
-        self.publish(progress(step), Some(Source::Ellucian), errors.clone());
-
-        let mut banner_grades: Vec<BannerGrade> = Vec::new();
-        if let Err(error) = self.forced(Source::Banner) {
-            errors.push(format!("banner: {error}"));
-        } else {
-            match self.fetch_banner_grades(&mut errors).await {
-                Ok(grades) => {
-                    banner_grades = grades;
-                    successes += 1;
-                }
-                Err(error) => errors.push(format!("banner grades: {error}")),
-            }
-        }
-        step += 1;
-        self.publish(progress(step), Some(Source::Banner), errors.clone());
+        let moodle_courses = moodle.courses;
+        let synced_courses = moodle.synced;
+        let banner_grades = banner.grades;
+        step += 2;
+        self.publish(progress(step), None, errors.clone());
 
         // A subject that comes only from Banner and already exists in the database is not duplicated.
         let links = link_courses(&moodle_courses, &banner_grades);
@@ -361,13 +374,13 @@ impl SyncOrchestrator {
         {
             errors.push(format!("grades: {error}"));
         }
-        self.persist_components(&banner_grades, &by_crn, &mut errors)
+        self.persist_components(banner.components, &by_crn, &mut errors)
             .await;
         step += 1;
         self.publish(progress(step), None, errors.clone());
 
         if let Err(error) = self
-            .persist_schedule(&classes, &schedule, &by_crn, &mut errors)
+            .persist_schedule(&ellucian.classes, &ellucian.schedule, &by_crn, &mut errors)
             .await
         {
             errors.push(format!("schedule: {error}"));
@@ -443,6 +456,99 @@ impl SyncOrchestrator {
         Ok(run)
     }
 
+    /// `earlier` are the errors already recorded, shown with this step's progress.
+    async fn sync_moodle(&self, token: &CancellationToken, earlier: Vec<String>) -> MoodleRun {
+        let mut run = MoodleRun::default();
+        if let Err(error) = self.forced(Source::Moodle) {
+            run.errors.push(format!("moodle: {error}"));
+            return run;
+        }
+
+        match self.deps.moodle.courses().await {
+            Ok(courses) => {
+                run.courses = courses;
+                run.reached = true;
+            }
+            Err(error) => run.errors.push(format!("moodle courses: {error}")),
+        }
+        let calendar = match self.deps.moodle.calendar().await {
+            Ok(events) => due_dates(&events),
+            Err(error) => {
+                run.errors.push(format!("moodle calendar: {error}"));
+                HashMap::new()
+            }
+        };
+        self.publish(
+            progress(2),
+            Some(Source::Moodle),
+            [earlier, run.errors.clone()].concat(),
+        );
+
+        for course in &run.courses {
+            if token.is_cancelled() {
+                run.errors.push("cancelled".into());
+                break;
+            }
+            if let Err(error) = self.sync_course(course, &calendar, &mut run.errors).await {
+                run.errors
+                    .push(format!("moodle course {}: {error}", course.id));
+                continue;
+            }
+            run.synced.push(format!("moodle:{}", course.id));
+        }
+        if !run.courses.is_empty() && !token.is_cancelled() {
+            self.persist_moodle_totals(&run.courses, &mut run.errors)
+                .await;
+        }
+        run
+    }
+
+    async fn fetch_ellucian(&self) -> EllucianRun {
+        let mut run = EllucianRun::default();
+        if let Err(error) = self.forced(Source::Ellucian) {
+            run.errors.push(format!("ellucian: {error}"));
+            return run;
+        }
+
+        match self.deps.ellucian.classes().await {
+            Ok(classes) => {
+                run.classes = classes;
+                run.reached = true;
+                match self.deps.ellucian.schedule(&run.classes).await {
+                    Ok(events) => run.schedule = events,
+                    Err(error) => run.errors.push(format!("ellucian schedule: {error}")),
+                }
+            }
+            Err(error) => run.errors.push(format!("ellucian classes: {error}")),
+        }
+        run
+    }
+
+    async fn fetch_banner(&self) -> BannerRun {
+        let mut run = BannerRun::default();
+        if let Err(error) = self.forced(Source::Banner) {
+            run.errors.push(format!("banner: {error}"));
+            return run;
+        }
+
+        match self.fetch_banner_grades(&mut run.errors).await {
+            Ok(grades) => {
+                run.grades = grades;
+                run.reached = true;
+            }
+            Err(error) => run.errors.push(format!("banner grades: {error}")),
+        }
+        for grade in run.grades.iter().filter(|grade| grade.has_component) {
+            let fetched = self.deps.banner.components(&grade.term, &grade.crn).await;
+            run.components.push(CourseComponents {
+                term: grade.term.clone(),
+                crn: grade.crn.clone(),
+                fetched,
+            });
+        }
+        run
+    }
+
     /// Sections, activities and announcements of a course. A failure here
     /// does not take down the run: the course is not marked as synced.
     async fn sync_course(
@@ -457,9 +563,10 @@ impl SyncOrchestrator {
         let now = Utc::now().to_rfc3339();
         let started = std::time::Instant::now();
 
-        let content = self.deps.moodle.course_content(course.id).await?;
+        let sections = self.deps.moodle.sections(course.id).await?;
+        let announcements = self.course_announcements(course.id, &course_row_id).await;
 
-        for (index, section) in content.sections.iter().enumerate() {
+        for (index, section) in sections.iter().enumerate() {
             let section_row_id = format!("{course_row_id}:{}", section.id);
             repo.upsert_section(&crate::db::models::Section {
                 id: section_row_id.clone(),
@@ -468,26 +575,51 @@ impl SyncOrchestrator {
                 position: index as i64,
             })
             .await?;
+        }
 
-            for activity in &section.activities {
-                if let Err(error) = self
-                    .sync_activity(
-                        &course_row_id,
-                        &section_row_id,
-                        activity,
-                        calendar,
-                        baseline,
-                        &now,
-                        errors,
-                    )
-                    .await
-                {
-                    errors.push(format!("moodle activity {}: {error}", activity.cmid));
-                }
+        // The database is read before the pages go out: a page future that held a
+        // pool connection would starve the write waiting for it below.
+        let mut activities: Vec<(String, MoodleActivity, bool)> = Vec::new();
+        for section in sections {
+            let section_row_id = format!("{course_row_id}:{}", section.id);
+            for activity in section.activities {
+                let needs_page = self.needs_page(&activity).await;
+                activities.push((section_row_id.clone(), activity, needs_page));
             }
         }
 
-        match content.announcements {
+        // `buffered` keeps the page order and the writes stay sequential, so a
+        // run stores the same rows in the same order as a serial one.
+        let mut pages = stream::iter(activities)
+            .map(|(section_row_id, activity, needs_page)| async move {
+                let fetched = if needs_page {
+                    Some(self.deps.moodle.activity(&activity.url).await)
+                } else {
+                    None
+                };
+                (section_row_id, activity, fetched)
+            })
+            .buffered(MAX_IN_FLIGHT);
+
+        while let Some((section_row_id, activity, fetched)) = pages.next().await {
+            if let Err(error) = self
+                .store_activity(
+                    &course_row_id,
+                    &section_row_id,
+                    &activity,
+                    fetched,
+                    calendar,
+                    baseline,
+                    &now,
+                    errors,
+                )
+                .await
+            {
+                errors.push(format!("moodle activity {}: {error}", activity.cmid));
+            }
+        }
+
+        match announcements {
             Ok(items) => {
                 for item in items {
                     let id = match item.id {
@@ -525,6 +657,37 @@ impl SyncOrchestrator {
         );
 
         Ok(())
+    }
+
+    /// The posts of the course's news forum. The forum is read on every run, but
+    /// finding it costs the whole course page, so its address is kept for a day.
+    async fn course_announcements(
+        &self,
+        course_id: i64,
+        course_row_id: &str,
+    ) -> Result<Vec<MoodleAnnouncement>, AppError> {
+        let moodle = &self.deps.moodle;
+        let known = self.deps.repo.news_forum(course_row_id).await?;
+        if let Some(forum) = known.filter(|it| read_recently(Some(&it.checked_at), Utc::now())) {
+            let Some(url) = forum.url else {
+                return Ok(Vec::new());
+            };
+            match moodle.announcements(&url).await {
+                // Deleted or hidden since the last look.
+                Err(AppError::NotFound | AppError::Unauthorized) => {}
+                result => return result,
+            }
+        }
+
+        let url = moodle.news_forum(course_id).await?;
+        self.deps
+            .repo
+            .save_news_forum(course_row_id, url.as_deref(), &Utc::now().to_rfc3339())
+            .await?;
+        match url {
+            Some(url) => moodle.announcements(&url).await,
+            None => Ok(Vec::new()),
+        }
     }
 
     /// The overview names the courses without an id. Two courses sharing a name
@@ -575,12 +738,38 @@ impl SyncOrchestrator {
         }
     }
 
+    /// `false` when the stored copy is still good or the activity has no page
+    /// worth reading.
+    async fn needs_page(&self, activity: &MoodleActivity) -> bool {
+        // A `resource` is the file itself: requesting its page downloads the whole
+        // PDF and adds nothing.
+        if matches!(activity.modtype.as_str(), "" | "label" | "resource") || activity.url.is_empty()
+        {
+            return false;
+        }
+
+        let id = format!("{}:{}", activity.modtype, activity.cmid);
+        // A failed read is reported by `store_activity`, which repeats it.
+        let existing = self.deps.repo.activity_state(&id).await.ok().flatten();
+        let settled = SETTLED_PAGES.contains(&activity.modtype.as_str());
+        existing.is_none_or(|state| {
+            state.content_hash.as_deref() != Some(content_hash(activity).as_str())
+                || awaits_changes(&state, Utc::now())
+                || (state.submitted.is_none()
+                    && !(settled && read_recently(state.page_read_at.as_deref(), Utc::now())))
+                // A graded activity stored before the grade was parsed is
+                // read once more; an ungraded one keeps its `None`.
+                || (state.graded == Some(true) && state.grade.is_none())
+        })
+    }
+
     #[allow(clippy::too_many_arguments)]
-    async fn sync_activity(
+    async fn store_activity(
         &self,
         course_row_id: &str,
         section_row_id: &str,
         activity: &MoodleActivity,
+        fetched: Option<Result<MoodleActivityPage, AppError>>,
         calendar: &HashMap<i64, i64>,
         baseline: bool,
         now: &str,
@@ -595,31 +784,17 @@ impl SyncOrchestrator {
         let hash = content_hash(activity);
         let existing = repo.activity_state(&id).await?;
         let submitted_before = existing.as_ref().and_then(|state| state.submitted);
-        let needs_page = existing
-            .as_ref()
-            .map(|state| {
-                state.content_hash.as_deref() != Some(hash.as_str())
-                    || state.submitted.is_none()
-                    // A graded activity stored before the grade was parsed is
-                    // read once more; an ungraded one keeps its `None`.
-                    || (state.graded == Some(true) && state.grade.is_none())
-            })
-            .unwrap_or(true);
-
-        // A `resource` is the file itself: requesting its page downloads the whole
-        // PDF and adds nothing.
         let is_resource = activity.modtype == "resource";
 
         let mut page = MoodleActivityPage::default();
         let mut page_loaded = false;
-        if needs_page && !is_resource && !activity.url.is_empty() {
-            match self.deps.moodle.activity(&activity.url).await {
-                Ok(fetched) => {
-                    page = fetched;
-                    page_loaded = true;
-                }
-                Err(error) => errors.push(format!("moodle page {}: {error}", activity.cmid)),
+        match fetched {
+            Some(Ok(fetched)) => {
+                page = fetched;
+                page_loaded = true;
             }
+            Some(Err(error)) => errors.push(format!("moodle page {}: {error}", activity.cmid)),
+            None => {}
         }
 
         let assignment = page.assignment.as_ref();
@@ -688,6 +863,10 @@ impl SyncOrchestrator {
             last_seen_at: Some(now.to_string()),
         })
         .await?;
+
+        if page_loaded {
+            repo.mark_page_read(&id, now).await?;
+        }
 
         repo.index_entity("activity", &id, &activity.name, &description)
             .await?;
@@ -839,33 +1018,33 @@ impl SyncOrchestrator {
     /// run; the error names only the CRN.
     async fn persist_components(
         &self,
-        grades: &[BannerGrade],
+        components: Vec<CourseComponents>,
         by_crn: &HashMap<String, String>,
         errors: &mut Vec<String>,
     ) {
         let now = Utc::now().to_rfc3339();
 
-        for grade in grades.iter().filter(|grade| grade.has_component) {
-            let Some(course_id) = by_crn.get(&grade.crn) else {
+        for CourseComponents { term, crn, fetched } in components {
+            let Some(course_id) = by_crn.get(&crn) else {
                 continue;
             };
 
-            let components = match self.deps.banner.components(&grade.term, &grade.crn).await {
+            let components = match fetched {
                 Ok(components) => components,
                 Err(error) => {
-                    errors.push(format!("components {}: {error}", grade.crn));
+                    errors.push(format!("components {crn}: {error}"));
                     continue;
                 }
             };
 
-            let prefix = format!("banner:{}:{}:", grade.term, grade.crn);
+            let prefix = format!("banner:{term}:{crn}:");
             let rows: Vec<GradeComponent> = components
                 .into_iter()
                 .map(|component| GradeComponent {
                     id: format!("{prefix}{}", component.id),
                     course_id: course_id.clone(),
-                    term: grade.term.clone(),
-                    crn: grade.crn.clone(),
+                    term: term.clone(),
+                    crn: crn.clone(),
                     parent_id: component
                         .parent_id
                         .map(|parent| format!("{prefix}{parent}")),
@@ -887,10 +1066,10 @@ impl SyncOrchestrator {
             if let Err(error) = self
                 .deps
                 .repo
-                .replace_grade_components(course_id, &grade.term, &grade.crn, &rows)
+                .replace_grade_components(course_id, &term, &crn, &rows)
                 .await
             {
-                errors.push(format!("components {}: {error}", grade.crn));
+                errors.push(format!("components {crn}: {error}"));
             }
         }
     }
