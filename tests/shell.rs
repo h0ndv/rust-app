@@ -217,3 +217,18 @@ fn an_offline_shell_warns_about_the_connection() {
     assert!(offline.contains("network"), "html was {offline}");
     assert!(online.is_empty(), "html was {online}");
 }
+
+#[test]
+fn the_last_update_carries_its_date_unless_it_was_today() {
+    use chrono::{Duration, Local, TimeZone};
+
+    let now = Local.with_ymd_and_hms(2026, 12, 23, 15, 0, 0).unwrap();
+    let stamp = |when: chrono::DateTime<Local>| when.to_rfc3339();
+    let label = |when| rust_app_ui::components::shell::update_time(&stamp(when), now, Language::En);
+
+    common::with_locale(Language::En, || {
+        assert_eq!(label(now - Duration::hours(2)), "13:00");
+        let older = label(now - Duration::days(18));
+        assert!(older.starts_with("Dec 05"), "label was {older}");
+    });
+}

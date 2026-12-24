@@ -67,8 +67,9 @@ artifact recorded in the log below.
 - **Row 7** failed on 2026-12-05 and passes since the local draft store: the editor saves
   the text, the comment and the statement to `submission_drafts` and seeds them back on
   `begin`. The failed run stays in the log as history.
-  The live pass predates the draft expiry on read, the skip of unchanged text, the comment
-  kept until it is posted and the newer-text warning; automated tests cover those four.
+  The skip of unchanged text, a cleared text and the newer-text warning were checked live on
+  2026-12-23 without submitting. The draft expiry on read and the comment kept until it is
+  posted are covered by automated tests only.
 
 ## Evidence log
 
@@ -88,6 +89,7 @@ A row is only valid with both an app result and a Moodle result.
 | 2026-12-05 | `f77ed86` debug build | 10 | `live_unavailable`, the cached detail stayed readable (title, state) and no editor was offered | Moodle received no write | Upstream failure simulated with a dead HTTP proxy for the app process; the machine stayed online. |
 | 2026-12-05 | `f77ed86` debug build | 11 | Uploaded a draft file then chose Cancel; then opened the editor, uploaded a file and closed the app. No submission either time | Moodle shows no submission | Draft files may remain in Moodle's draft area; the app cannot see them. |
 | 2026-12-05 | `f77ed86` + uncommitted draft store | 7 | Typed text and comment, restarted the app on the review screen, reopened the editor: both were restored and the two files re-read; the submit reported "The submission was received" and the draft row was gone | Moodle shows one submission with `matrix_a.txt`, `matrix_b.txt` and the comment once | `submission_drafts` (migration 0010) saves the editor with a 400 ms debounce and clears on submit or cancel. The earlier FAIL row stays as history. |
+| 2026-12-23 | `61f993a` debug build | 7 (draft only) | An untouched editor stored nothing; a cleared text stayed cleared after a webview reload; a draft with an older base text showed the warning, before and after a reload, and "Use the Moodle text" restored it; Cancel removed the row | Moodle received no write | Nothing was submitted. The older base text was seeded through `save_submission_draft` instead of editing on the web. |
 
 The 2026-12-04 pass was taken before the repository discovery was committed; that commit is
 `f77ed86`. A commit is still required for the 2026-12-05 rows before the gate can close.

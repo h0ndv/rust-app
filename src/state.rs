@@ -1,7 +1,7 @@
 use std::future::Future;
 use std::rc::Rc;
 
-use contracts::{SessionState, Source, SyncRun, SyncStatus, SyncStatusKind};
+use contracts::{SessionState, Source, SyncRun, SyncRunDto, SyncStatus, SyncStatusKind};
 use dioxus::prelude::*;
 
 use crate::api::Api;
@@ -59,6 +59,36 @@ pub fn apply_finished(view: &mut SyncView, run: SyncRun) {
     view.last_run = Some(run);
 }
 
+/// After a restart the backend has no run in memory, but the history does. A
+/// run already in the view is newer. The errors stay in the Settings history.
+pub fn restore_last_run(view: &mut SyncView, runs: Vec<SyncRunDto>) {
+    if view.state != SyncState::Idle {
+        return;
+    }
+
+    // An interrupted run has no end and says nothing about the stored data.
+    let Some(run) = runs.into_iter().find(|run| run.finished_at.is_some()) else {
+        return;
+    };
+    let status = match run.status.as_str() {
+        "ok" => SyncStatusKind::Ok,
+        "partial" => SyncStatusKind::Partial,
+        "failed" => SyncStatusKind::Failed,
+        _ => return,
+    };
+
+    apply_finished(
+        view,
+        SyncRun {
+            id: run.id,
+            status,
+            requests: u32::try_from(run.requests).unwrap_or_default(),
+            started_at: run.started_at,
+            finished_at: run.finished_at,
+        },
+    );
+}
+
 fn sync_state(status: SyncStatusKind) -> SyncState {
     match status {
         SyncStatusKind::Running => SyncState::Running,
@@ -104,6 +134,9 @@ pub fn use_sync_controller() -> SyncController {
                 return;
             };
             if status.state == SyncStatusKind::Ok && status.progress == 0 {
+                if let Ok(runs) = api.list_sync_runs().await {
+                    restore_last_run(&mut events.sync.write(), runs);
+                }
                 return;
             }
 

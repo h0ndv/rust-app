@@ -146,7 +146,10 @@ cached snapshot and a reconnect banner; onboarding is only the first run with no
 
 Each source is checked every 15 minutes and when the main window regains focus, with a
 60-second debounce. A health check is a cheap authenticated request; an expired session
-returns `false`, not an error.
+returns `false`, not an error. Moodle bounces an expired cookie around its login page, so
+the HTTP client stops at `/login/index.php` and reports `Unauthorized` instead of a network
+error. A rejected Moodle login is retried once; `RUST_LOG=rust_app_lib=debug` prints the host
+and path of every login step.
 
 ## 7. Sync pipeline
 

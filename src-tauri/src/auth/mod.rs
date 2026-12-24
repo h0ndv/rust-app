@@ -229,16 +229,31 @@ impl SessionManager {
         self.set_state(SessionState::Connecting(source.into()))
             .await;
 
+        match self.login(source).await {
+            // The first Moodle login after days without use has been rejected
+            // twice while the next one passed. Banner already retries inside
+            // its own window and must keep failing fast.
+            Err(AppError::Unauthorized) if source == Source::Moodle => {
+                tracing::warn!(source = source.as_str(), "login rejected, retrying once");
+                self.login(source).await
+            }
+            result => result,
+        }
+    }
+
+    async fn login(&self, source: Source) -> Result<(), AppError> {
         let window = windows::open_auth_window(&self.app, source).await?;
 
         let result = async {
             let header = self.cookie_header(source).await?;
             if header.is_empty() {
+                tracing::debug!(source = source.as_str(), "login left no cookies");
                 return Err(AppError::Unauthorized);
             }
             if self.health(source).await? {
                 Ok(())
             } else {
+                tracing::debug!(source = source.as_str(), "login finished without a session");
                 Err(AppError::Unauthorized)
             }
         }

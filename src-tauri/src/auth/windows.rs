@@ -171,6 +171,7 @@ async fn wait_until_ready(
     let deadline = tokio::time::Instant::now() + STEP_TIMEOUT;
     let mut restarts = 0u8;
     let mut cas_retries = 0u8;
+    let mut traced = mark;
 
     loop {
         if tokio::time::Instant::now() >= deadline {
@@ -191,7 +192,19 @@ async fn wait_until_ready(
             return Ok(());
         }
 
-        match next_action(&observation(mark), source, cas_retries, restarts) {
+        let seen = observation(mark);
+        if seen.loads != traced {
+            traced = seen.loads;
+            // Host and path only: the query carries OAuth codes and tickets.
+            tracing::debug!(
+                source = source.as_str(),
+                host = seen.url.host_str().unwrap_or_default(),
+                path = seen.url.path(),
+                "login step"
+            );
+        }
+
+        match next_action(&seen, source, cas_retries, restarts) {
             AuthAction::Wait => {}
             AuthAction::Ready => return Ok(()),
             AuthAction::ClickOauth => {

@@ -135,6 +135,7 @@ Remove-Item Env:RUST_APP_CAPTURE_URL
 | A class added in Rust has no CSS                           | Tailwind scanned the files before the class existed                         | Regenerate `assets/app.css`; `dx serve` only watches, it does not scan  |
 | The interface cannot find a class or the fonts at runtime  | `app.css` refers to `./fonts/*.woff2` and the folder was not bundled         | Keep the folder `asset!` next to the stylesheet `asset!` in `src/app.rs` |
 | Wasm release fails inside wasm-bindgen                     | `strip = true` removes the custom sections it reads                         | `[profile.wasm-release]` overrides `strip` to `false`                   |
+| The window shows another project after a reload             | Another dev server took the same port on `::1`; `localhost` resolves there first | The app uses 5273 (`build.devUrl` and `devCsp`), away from Vite's 5173 |
 | Interface test hangs or panics on `__TAURI__`              | Native test binary has no Tauri IPC                                          | Inject `FakeTransport`; never call the real bridge in a native test     |
 
 **Rust target directory:** `tauri dev`, `dx` and `cargo test` write to the same `target`

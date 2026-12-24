@@ -6,7 +6,8 @@ use crate::components::primitives::{
 };
 use crate::components::sidebar::Sidebar;
 use crate::domain::{SyncState, source_label};
-use crate::i18n::t;
+use crate::format::format_stamp;
+use crate::i18n::{Language, resolve_language, t};
 use crate::net::use_online;
 use crate::router::Route;
 use crate::state::{
@@ -35,12 +36,13 @@ pub fn AppShell() -> Element {
     use_effect(use_reactive((&screen,), move |_| focus_main_content()));
 
     let running = view.state == SyncState::Running;
+    let language = resolve_language(&rust_i18n::locale());
     let source = view.source.map(source_label);
     let last_update = view
         .last_run
         .as_ref()
         .and_then(|run| run.finished_at.as_deref())
-        .and_then(clock_time)
+        .map(|stamp| update_time(stamp, chrono::Local::now(), language))
         .map(|time| t("shell.lastUpdate").replace("%{time}", &time));
     let sync_label = if running {
         t("shell.syncing")
@@ -130,14 +132,19 @@ fn focus_main_content() {
 #[cfg(not(target_arch = "wasm32"))]
 fn focus_main_content() {}
 
-fn clock_time(finished_at: &str) -> Option<String> {
-    chrono::DateTime::parse_from_rfc3339(finished_at)
-        .ok()
-        .map(|when| {
-            when.with_timezone(&chrono::Local)
-                .format("%H:%M")
-                .to_string()
-        })
+/// The clock alone reads as today, so an older run carries its date.
+pub fn update_time(
+    finished_at: &str,
+    now: chrono::DateTime<chrono::Local>,
+    language: Language,
+) -> String {
+    match chrono::DateTime::parse_from_rfc3339(finished_at) {
+        Ok(when) if when.with_timezone(&chrono::Local).date_naive() == now.date_naive() => when
+            .with_timezone(&chrono::Local)
+            .format("%H:%M")
+            .to_string(),
+        _ => format_stamp(finished_at, language),
+    }
 }
 
 #[component]

@@ -166,7 +166,7 @@ impl HttpClient {
     pub fn new(user_agent: &str) -> Self {
         let client = Client::builder()
             .timeout(TIMEOUT)
-            .redirect(reqwest::redirect::Policy::limited(MAX_REDIRECTS))
+            .redirect(redirect_policy())
             .user_agent(user_agent)
             .build()
             .expect("could not create the HTTP client");
@@ -275,11 +275,43 @@ impl HttpClient {
             .await
             .map_err(|e| AppError::Network(e.to_string()))?;
 
+        let location = response
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .and_then(|value| value.to_str().ok());
+        if response.status().is_redirection() && location.is_some_and(is_login_location) {
+            return Err(AppError::Unauthorized);
+        }
+
         match status_error(response.status()) {
             Some(error) => Err(error),
             None => Ok(response),
         }
     }
+}
+
+/// Moodle bounces an expired cookie between `/login/index.php` and itself until
+/// the redirect limit, which read as a dropped network instead of a dead
+/// session. The chain stops at the login page and `send` reports the expiry.
+fn redirect_policy() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        if is_login_location(attempt.url().path()) {
+            attempt.stop()
+        } else if attempt.previous().len() > MAX_REDIRECTS {
+            attempt.error("too many redirects")
+        } else {
+            attempt.follow()
+        }
+    })
+}
+
+/// Accepts a path or a whole `Location`; a query that only mentions the login
+/// page is not a redirect to it.
+fn is_login_location(location: &str) -> bool {
+    location
+        .split(['?', '#'])
+        .next()
+        .is_some_and(|path| path.ends_with("/login/index.php"))
 }
 
 fn with_cookies(request: RequestBuilder, cookies: &str) -> RequestBuilder {
@@ -323,6 +355,56 @@ mod tests {
             status_error(StatusCode::TOO_MANY_REQUESTS),
             Some(AppError::RateLimited)
         ));
+    }
+
+    #[test]
+    fn only_the_login_page_itself_ends_a_redirect_chain() {
+        for login in [
+            "/login/index.php",
+            "https://aulasvirtuales.santotomas.cl/login/index.php?loginredirect=1",
+        ] {
+            assert!(is_login_location(login), "{login}");
+        }
+        for page in [
+            "/my/",
+            "/auth/oauth2/login.php?wantsurl=/login/index.php",
+            "https://aulasvirtuales.santotomas.cl/mod/assign/view.php?id=1",
+        ] {
+            assert!(!is_login_location(page), "{page}");
+        }
+    }
+
+    /// Loopback only: answers every request with a redirect to `location`.
+    async fn redirecting_server(location: &'static str) -> String {
+        use tokio::io::AsyncReadExt;
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let mut request = [0u8; 2048];
+                let _ = socket.read(&mut request).await;
+                let answer = format!(
+                    "HTTP/1.1 303 See Other\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                let _ = socket.write_all(answer.as_bytes()).await;
+            }
+        });
+        format!("http://{address}/my/")
+    }
+
+    #[tokio::test]
+    async fn a_login_redirect_loop_is_an_expired_session() {
+        let url = redirecting_server("/login/index.php?loginredirect=1").await;
+        let result = HttpClient::new("rust-app-test").get(&url, "").await;
+        assert!(matches!(result, Err(AppError::Unauthorized)));
+    }
+
+    #[tokio::test]
+    async fn any_other_redirect_loop_stays_a_network_error() {
+        let url = redirecting_server("/my/").await;
+        let result = HttpClient::new("rust-app-test").get(&url, "").await;
+        assert!(matches!(result, Err(AppError::Network(_))));
     }
 
     #[test]
