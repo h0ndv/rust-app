@@ -42,7 +42,7 @@ pub trait MoodleSource: Send + Sync {
     }
     async fn activity(&self, url: &str) -> Result<MoodleActivityPage, AppError>;
     async fn announcements(&self, course_id: i64) -> Result<Vec<MoodleAnnouncement>, AppError>;
-    async fn grade_total(&self, course_id: i64) -> Result<Option<MoodleGradeTotal>, AppError>;
+    async fn grade_totals(&self) -> Result<Vec<MoodleGradeTotal>, AppError>;
     async fn download(&self, url: &str, dest: &std::path::Path) -> Result<PathBuf, AppError>;
 
     /// Optional progress channel. The default keeps the fake sources honest:
@@ -161,8 +161,8 @@ impl MoodleSource for LiveSources {
         self.moodle.fetch_announcements(course_id).await
     }
 
-    async fn grade_total(&self, course_id: i64) -> Result<Option<MoodleGradeTotal>, AppError> {
-        self.moodle.fetch_grade_total(course_id).await
+    async fn grade_totals(&self) -> Result<Vec<MoodleGradeTotal>, AppError> {
+        self.moodle.fetch_grade_totals().await
     }
 
     async fn download(&self, url: &str, dest: &std::path::Path) -> Result<PathBuf, AppError> {

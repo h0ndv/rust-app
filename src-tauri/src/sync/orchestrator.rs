@@ -281,6 +281,10 @@ impl SyncOrchestrator {
             }
             synced_courses.push(format!("moodle:{}", course.id));
         }
+        if !moodle_courses.is_empty() && !token.is_cancelled() {
+            self.persist_moodle_totals(&moodle_courses, &mut errors)
+                .await;
+        }
         step += 1;
         self.publish(progress(step), Some(Source::Moodle), errors.clone());
 
@@ -439,7 +443,7 @@ impl SyncOrchestrator {
         Ok(run)
     }
 
-    /// Sections, activities, announcements and total of a course. A failure here
+    /// Sections, activities and announcements of a course. A failure here
     /// does not take down the run: the course is not marked as synced.
     async fn sync_course(
         &self,
@@ -514,24 +518,6 @@ impl SyncOrchestrator {
             Err(error) => errors.push(format!("moodle announcements {}: {error}", course.id)),
         }
 
-        if let Some(term) = shortname_term(&course.shortname) {
-            match self.deps.moodle.grade_total(course.id).await {
-                Ok(Some(total)) => {
-                    repo.upsert_grade_total(&GradeTotal {
-                        course_id: course_row_id,
-                        term,
-                        total: Some(total.total),
-                        max_total: total.max_total,
-                        source: "moodle".into(),
-                        updated_at: Some(now),
-                    })
-                    .await?;
-                }
-                Ok(None) => {}
-                Err(error) => errors.push(format!("moodle total {}: {error}", course.id)),
-            }
-        }
-
         tracing::debug!(
             course_id = course.id,
             elapsed_ms = started.elapsed().as_millis() as u64,
@@ -539,6 +525,54 @@ impl SyncOrchestrator {
         );
 
         Ok(())
+    }
+
+    /// The overview names the courses without an id. Two courses sharing a name
+    /// cannot be told apart, so neither gets a total.
+    async fn persist_moodle_totals(&self, courses: &[MoodleCourse], errors: &mut Vec<String>) {
+        let totals = match self.deps.moodle.grade_totals().await {
+            Ok(totals) => totals,
+            Err(error) => {
+                errors.push(format!("moodle totals: {error}"));
+                return;
+            }
+        };
+
+        let repo = &self.deps.repo;
+        let now = Utc::now().to_rfc3339();
+        for course in courses {
+            let name = collapse_spaces(&course.fullname);
+            let same_name = |other: &str| collapse_spaces(other) == name;
+            let mut rows = totals.iter().filter(|row| same_name(&row.course));
+            let (Some(row), None) = (rows.next(), rows.next()) else {
+                continue;
+            };
+            if courses.iter().filter(|c| same_name(&c.fullname)).count() > 1 {
+                continue;
+            }
+            let Some(term) = shortname_term(&course.shortname) else {
+                continue;
+            };
+
+            let course_id = format!("moodle:{}", course.id);
+            let saved = match row.total {
+                Some(total) => {
+                    repo.upsert_grade_total(&GradeTotal {
+                        course_id,
+                        term,
+                        total: Some(total),
+                        max_total: None,
+                        source: "moodle".into(),
+                        updated_at: Some(now.clone()),
+                    })
+                    .await
+                }
+                None => repo.clear_grade_total(&course_id, &term, "moodle").await,
+            };
+            if let Err(error) = saved {
+                errors.push(format!("moodle total {}: {error}", course.id));
+            }
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -991,6 +1025,10 @@ fn hash_text(text: &str) -> u64 {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     text.hash(&mut hasher);
     hasher.finish()
+}
+
+fn collapse_spaces(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn content_hash(activity: &MoodleActivity) -> String {

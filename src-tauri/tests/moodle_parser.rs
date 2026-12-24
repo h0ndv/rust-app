@@ -2,7 +2,7 @@ use rust_app_lib::error::AppError;
 use rust_app_lib::moodle::models::AssignmentState;
 use rust_app_lib::moodle::parser::{
     parse_activity_dates, parse_announcements_html, parse_assignment_html, parse_calendar_json,
-    parse_course_html, parse_courses_json, parse_grade_total_html, parse_news_forum_url,
+    parse_course_html, parse_courses_json, parse_grade_overview_html, parse_news_forum_url,
 };
 
 #[test]
@@ -170,10 +170,42 @@ fn a_course_without_a_forum_has_no_url() {
 }
 
 #[test]
-fn parses_moodle_total() {
-    let html = r#"<table class="user-grade"><tr class="course-total"><td>Total</td><td>6,2</td></tr></table>"#;
-    let total = parse_grade_total_html(html).unwrap();
-    assert_eq!(total.total, 6.2);
+fn the_grade_overview_lists_every_course_and_skips_the_padding() {
+    let html = include_str!("fixtures/moodle/grade_overview.html");
+    let totals = parse_grade_overview_html(html).unwrap();
+
+    assert_eq!(totals.len(), 8);
+    let published: Vec<f64> = totals.iter().filter_map(|row| row.total).collect();
+    assert_eq!(published, [85.5, 100.0, 6.2]);
+    assert_eq!(totals[0].total, None, "a dash is not a grade");
+    assert_eq!(
+        totals[1].course,
+        "Semestre Pregrado 2026 - 2 Inglés Intermedio II (IDI-00004-A0K)"
+    );
+}
+
+#[test]
+fn a_page_without_the_grade_overview_is_a_parse_error() {
+    assert!(matches!(
+        parse_grade_overview_html("<html><body></body></html>"),
+        Err(AppError::Parse(_))
+    ));
+}
+
+#[test]
+fn the_grade_overview_names_match_the_course_list() {
+    let courses = parse_courses_json(include_str!("fixtures/moodle/courses.json")).unwrap();
+    let totals =
+        parse_grade_overview_html(include_str!("fixtures/moodle/grade_overview.html")).unwrap();
+
+    for row in totals {
+        assert_eq!(
+            courses.iter().filter(|c| c.fullname == row.course).count(),
+            1,
+            "{} must match one course",
+            row.course
+        );
+    }
 }
 
 #[test]

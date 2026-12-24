@@ -76,10 +76,12 @@ pub struct MoodleCourseContent {
     pub announcements: Result<Vec<MoodleAnnouncement>, AppError>,
 }
 
+/// One row of the grade overview. The report has no course id, only the name.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MoodleGradeTotal {
-    pub total: f64,
-    pub max_total: Option<f64>,
+    pub course: String,
+    /// `None` while the teacher has not published a total.
+    pub total: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

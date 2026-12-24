@@ -41,8 +41,8 @@ impl MoodleSource for FakeMoodle {
         unreachable!("the worker never reads announcements")
     }
 
-    async fn grade_total(&self, _course_id: i64) -> Result<Option<MoodleGradeTotal>, AppError> {
-        unreachable!("the worker never reads the grade total")
+    async fn grade_totals(&self) -> Result<Vec<MoodleGradeTotal>, AppError> {
+        unreachable!("the worker never reads the grade totals")
     }
 
     async fn download(&self, _url: &str, dest: &Path) -> Result<PathBuf, AppError> {
@@ -181,7 +181,7 @@ async fn a_failed_download_reports_the_error_without_marking_the_file() {
         ) -> Result<Vec<MoodleAnnouncement>, AppError> {
             unreachable!()
         }
-        async fn grade_total(&self, _course_id: i64) -> Result<Option<MoodleGradeTotal>, AppError> {
+        async fn grade_totals(&self) -> Result<Vec<MoodleGradeTotal>, AppError> {
             unreachable!()
         }
         async fn download(&self, _url: &str, _dest: &Path) -> Result<PathBuf, AppError> {

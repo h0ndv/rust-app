@@ -159,8 +159,8 @@ and path of every login step.
 1. Reset the request budget, close stale `running` runs as `failed`, open a `sync_runs` row.
 2. Health of the three sources → `source_status`.
 3. Moodle: enrolled courses and the calendar (used as a due-date fallback for quizzes).
-4. Moodle: one page per section, then activities, assignments, attachments,
-   announcements and the course total.
+4. Moodle: one page per section, then activities, assignments, attachments and
+   announcements, and one grade overview for the totals of every course.
 5. Ellucian: classes and the schedule for those classes.
 6. Banner: academic periods, levels and grades for the current period.
 7. Link catalogs (`link_courses`, `course_rows`, `course_groups`) and upsert them.

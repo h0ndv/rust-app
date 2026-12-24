@@ -27,6 +27,8 @@ struct FakeMoodle {
     page_urls: std::sync::Mutex<Vec<String>>,
     fail_announcements: bool,
     graded_page: bool,
+    /// Replaces the default published total.
+    totals: std::sync::Mutex<Option<Vec<MoodleGradeTotal>>>,
 }
 
 #[async_trait]
@@ -119,15 +121,21 @@ impl MoodleSource for FakeMoodle {
         Ok(Vec::new())
     }
 
-    async fn grade_total(&self, _course_id: i64) -> Result<Option<MoodleGradeTotal>, AppError> {
-        Ok(Some(MoodleGradeTotal {
-            total: 5.5,
-            max_total: Some(7.0),
-        }))
+    async fn grade_totals(&self) -> Result<Vec<MoodleGradeTotal>, AppError> {
+        let planned = self.totals.lock().unwrap().clone();
+        Ok(planned.unwrap_or_else(|| vec![overview_row(Some(5.5))]))
     }
 
     async fn download(&self, _url: &str, dest: &Path) -> Result<std::path::PathBuf, AppError> {
         Ok(dest.to_path_buf())
+    }
+}
+
+/// The report pads the name with extra spaces, which must not break the match.
+fn overview_row(total: Option<f64>) -> MoodleGradeTotal {
+    MoodleGradeTotal {
+        course: "Semestre Pregrado 2026 - 2  Minería de Datos (IGR-00167-00G) ".into(),
+        total,
     }
 }
 
@@ -374,6 +382,45 @@ async fn status_is_terminal_after_run() {
     let status = state.sync.status();
     assert_eq!(status.state, SyncStatusKind::Ok);
     assert_eq!(status.progress, 100);
+}
+
+async fn moodle_totals(state: &AppState) -> Vec<Option<f64>> {
+    sqlx::query_scalar("SELECT total FROM grade_totals WHERE source = 'moodle'")
+        .fetch_all(&state.pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_moodle_total_is_stored_and_dropped_when_it_is_withdrawn() {
+    let moodle = Arc::new(FakeMoodle::default());
+    let state = test_state_with_moodle(moodle.clone()).await;
+
+    state.sync.run(SyncTrigger::Manual).await.unwrap();
+    assert_eq!(moodle_totals(&state).await, [Some(5.5)]);
+
+    *moodle.totals.lock().unwrap() = Some(Vec::new());
+    state.sync.run(SyncTrigger::Manual).await.unwrap();
+    assert_eq!(
+        moodle_totals(&state).await,
+        [Some(5.5)],
+        "a missing row says nothing about the total"
+    );
+
+    *moodle.totals.lock().unwrap() = Some(vec![overview_row(None)]);
+    state.sync.run(SyncTrigger::Manual).await.unwrap();
+    assert!(moodle_totals(&state).await.is_empty());
+}
+
+#[tokio::test]
+async fn an_ambiguous_course_name_gets_no_total() {
+    let moodle = Arc::new(FakeMoodle::default());
+    *moodle.totals.lock().unwrap() = Some(vec![overview_row(Some(5.5)), overview_row(Some(6.5))]);
+    let state = test_state_with_moodle(moodle).await;
+
+    state.sync.run(SyncTrigger::Manual).await.unwrap();
+
+    assert!(moodle_totals(&state).await.is_empty());
 }
 
 #[tokio::test]

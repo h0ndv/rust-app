@@ -58,8 +58,12 @@ with rows "Estado de la entrega" and "Estado de la calificación". Texts seen:
 on every page).
 
 **Course total**: `GET /grade/report/user/index.php?id=<id>` returns **404** in this
-installation. The overview report has only `-` in every row, so Moodle totals are
-currently `None`.
+installation. `GET /grade/report/overview/index.php` lists every course in
+`table#overview-grade` (`.c0` name, `.c1` grade); on 2026-12-23 three of the eight rows
+carry a total with comma decimals and the rest are `-`. Rows have no link or course id, so
+they only match a course by its full name; padding rows carry `emptyrow`. The report has no
+maximum. The sync stores a total when it is published, drops it when the row goes back to
+`-`, and skips a name shared by two courses.
 
 **Content types matter**: a `mod/resource/view.php` URL redirects to the PDF. Reading
 that body as text stalls the sync, so resources are stored as files without fetching

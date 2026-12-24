@@ -425,67 +425,31 @@ fn number(text: &str) -> Option<f64> {
     found.replace(',', ".").parse().ok()
 }
 
-fn range_max(text: &str) -> Option<f64> {
-    let cleaned = text.replace('\u{a0}', " ");
-    let regex = Regex::new(r"[–—-]\s*(-?\d+(?:[.,]\d+)?)\s*$").expect("valid regex");
-    let found = regex.captures(&cleaned)?.get(1)?.as_str();
-    found.replace(',', ".").parse().ok()
-}
-
-pub fn parse_grade_total_html(html: &str) -> Result<MoodleGradeTotal, AppError> {
+/// The overview report lists every course; padding rows have an empty name.
+pub fn parse_grade_overview_html(html: &str) -> Result<Vec<MoodleGradeTotal>, AppError> {
     let doc = Html::parse_document(html);
     let table = doc
-        .select(&selector("table#user-grade"))
+        .select(&selector("table#overview-grade"))
         .next()
-        .or_else(|| doc.select(&selector("table.user-grade")).next())
-        .ok_or_else(|| AppError::Parse("missing grade report".into()))?;
+        .ok_or_else(|| AppError::Parse("missing grade overview".into()))?;
 
-    let row_selector = selector("tr");
-    let name_selector = selector(".column-itemname");
-    let grade_selector = selector(".column-grade");
-    let range_selector = selector(".column-range");
-    let cell_selector = selector("th, td");
+    let name_selector = selector("td.c0");
+    let grade_selector = selector("td.c1");
 
-    let mut total = None;
-    let mut max_total = None;
-
-    for row in table.select(&row_selector) {
-        let class = row.value().attr("class").unwrap_or("");
-        let name = row
-            .select(&name_selector)
-            .next()
-            .map(text_of)
-            .unwrap_or_default();
-
-        let is_total = class
-            .split_whitespace()
-            .any(|token| matches!(token, "course-total" | "total" | "course"))
-            || name.to_lowercase().starts_with("total");
-        if !is_total {
-            continue;
-        }
-
-        let grade_text = row
-            .select(&grade_selector)
-            .next()
-            .map(text_of)
-            .or_else(|| {
-                let cells: Vec<String> = row.select(&cell_selector).map(text_of).collect();
-                cells.get(1).cloned()
-            })
-            .unwrap_or_default();
-
-        total = number(&grade_text);
-        max_total = row
-            .select(&range_selector)
-            .next()
-            .map(text_of)
-            .and_then(|range| range_max(&range));
-    }
-
-    total
-        .map(|total| MoodleGradeTotal { total, max_total })
-        .ok_or_else(|| AppError::Parse("missing course total".into()))
+    Ok(table
+        .select(&selector("tr"))
+        .filter_map(|row| {
+            let course = text_of(row.select(&name_selector).next()?);
+            if course.is_empty() {
+                return None;
+            }
+            let total = row
+                .select(&grade_selector)
+                .next()
+                .and_then(|cell| number(&text_of(cell)));
+            Some(MoodleGradeTotal { course, total })
+        })
+        .collect())
 }
 
 pub fn parse_submission_state(value: &str) -> AssignmentState {

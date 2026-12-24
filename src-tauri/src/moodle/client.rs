@@ -279,22 +279,11 @@ impl MoodleClient {
 
     /// The per-user report may not exist in this installation: with no
     /// total it returns `None` and the sync continues.
-    pub async fn fetch_grade_total(
-        &self,
-        course_id: i64,
-    ) -> Result<Option<MoodleGradeTotal>, AppError> {
-        let html = match self
-            .get_path(&format!("/grade/report/user/index.php?id={course_id}"))
-            .await
-        {
-            Ok(html) => html,
-            Err(AppError::NotFound) => return Ok(None),
-            Err(error) => return Err(error),
-        };
-
-        match parser::parse_grade_total_html(&html) {
-            Ok(total) => Ok(Some(total)),
-            Err(AppError::Parse(_)) => Ok(None),
+    /// One page for every course: the per-course user report is a 404 here.
+    pub async fn fetch_grade_totals(&self) -> Result<Vec<MoodleGradeTotal>, AppError> {
+        match self.get_path("/grade/report/overview/index.php").await {
+            Ok(html) => parser::parse_grade_overview_html(&html),
+            Err(AppError::NotFound) => Ok(Vec::new()),
             Err(error) => Err(error),
         }
     }

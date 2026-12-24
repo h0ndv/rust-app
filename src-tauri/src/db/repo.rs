@@ -623,6 +623,24 @@ impl Repo {
         .map(|_| ())
     }
 
+    /// The source stopped publishing the total: keeping the old one would show
+    /// a grade nobody stands behind.
+    pub async fn clear_grade_total(
+        &self,
+        course_id: &str,
+        term: &str,
+        source: &str,
+    ) -> Result<(), AppError> {
+        sqlx::query("DELETE FROM grade_totals WHERE course_id = ? AND term = ? AND source = ?")
+            .bind(course_id)
+            .bind(term)
+            .bind(source)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| AppError::Internal(format!("could not clear the total: {e}")))
+            .map(|_| ())
+    }
+
     pub async fn upsert_gpa(&self, gpa: &GradeGpa) -> Result<(), AppError> {
         sqlx::query(
             "INSERT INTO grade_gpa (term, selected_term, cumulative, source, updated_at)
