@@ -1,5 +1,7 @@
 use chrono::{DateTime, FixedOffset, Locale, NaiveDate};
 
+use contracts::GradeTotalDto;
+
 use crate::i18n::{Language, t};
 
 const WEEK: &str = "%A";
@@ -77,6 +79,22 @@ pub fn format_grade(value: Option<f64>, locale: Language) -> String {
     };
 
     separate_decimals(format!("{:.1}", round_one_decimal(value)), locale)
+}
+
+/// Banner and Moodle stay apart: each total is shown as sent, never combined.
+/// A Moodle total without its maximum is a sum of points, not a grade.
+pub fn format_total(total: &GradeTotalDto, locale: Language) -> String {
+    match (total.total, total.max_total) {
+        (Some(value), Some(max)) => format!(
+            "{} / {}",
+            format_grade(Some(value), locale),
+            format_grade(Some(max), locale)
+        ),
+        (Some(value), None) if total.source == "moodle" => {
+            t("grades.points").replace("%{points}", &format_number(value, locale))
+        }
+        (value, _) => format_grade(value, locale),
+    }
 }
 
 /// Banner's scores and weights: up to two decimals, trailing zeros dropped

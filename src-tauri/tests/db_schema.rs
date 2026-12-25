@@ -64,6 +64,51 @@ async fn downloads_dir_uses_setting_or_fallback() {
 }
 
 #[tokio::test]
+async fn acknowledge_all_follows_the_kind_and_counts_what_changed() {
+    let pool = test_pool().await;
+
+    for statement in [
+        "INSERT INTO courses (id, source, fullname) VALUES ('moodle:1', 'moodle', 'Course')",
+        "INSERT INTO activities (id, course_id, name, modtype)
+         VALUES ('assign:1', 'moodle:1', 'Task', 'assign')",
+        "INSERT INTO activities (id, course_id, name, modtype, acknowledged_at)
+         VALUES ('assign:2', 'moodle:1', 'Seen', 'assign', '2026-01-01T00:00:00Z')",
+        "INSERT INTO announcements (id, course_id, title, body)
+         VALUES ('a1', 'moodle:1', 'Notice', '')",
+        "INSERT INTO events (id, kind, entity_id, created_at)
+         VALUES ('e1', 'activity', 'assign:1', '2026-11-21T10:00:00Z')",
+    ] {
+        sqlx::query(statement).execute(&pool).await.unwrap();
+    }
+
+    let all = |kind| rust_app_lib::sync::acknowledge_all(&pool, kind);
+    assert_eq!(all(Some("announcement")).await.unwrap(), 1);
+    let unread: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM activities WHERE acknowledged_at IS NULL")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(unread, 1, "the other kinds stay unread");
+
+    assert_eq!(all(None).await.unwrap(), 1);
+    assert_eq!(all(None).await.unwrap(), 0);
+    assert!(all(Some("bogus")).await.is_err());
+
+    let seen: String =
+        sqlx::query_scalar("SELECT acknowledged_at FROM activities WHERE id = 'assign:2'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(seen, "2026-01-01T00:00:00Z", "the first reading is kept");
+    let event: Option<String> =
+        sqlx::query_scalar("SELECT acknowledged_at FROM events WHERE id = 'e1'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(event.is_some());
+}
+
+#[tokio::test]
 async fn acknowledge_marks_the_entity_and_event() {
     let pool = test_pool().await;
 

@@ -12,7 +12,7 @@ use contracts::{SessionState, SettingsDto, SourceStatusDto, SyncRunDto};
 use dioxus::core::NoOpMutations;
 use dioxus::prelude::*;
 use rust_app_ui::api::Api;
-use rust_app_ui::components::ToastStore;
+use rust_app_ui::components::{ToastKind, ToastStore};
 use rust_app_ui::error::UiError;
 use rust_app_ui::features::settings::{
     SettingsForm, SettingsScreen, SettingsStatus, SettingsView, clear_downloaded_files,
@@ -49,7 +49,6 @@ fn block_on<T>(future: impl Future<Output = T>) -> T {
 #[component]
 fn ViewHarness(
     form: SettingsForm,
-    #[props(default)] status: Option<SettingsStatus>,
     #[props(default)] runs: Vec<SyncRunDto>,
     #[props(default)] runs_error: Option<rust_app_ui::error::ErrorKind>,
     #[props(default)] sources: Vec<SourceStatusDto>,
@@ -58,27 +57,25 @@ fn ViewHarness(
     rsx! {
         SettingsView {
             form,
-            status,
             runs,
             runs_error,
             sources,
             sources_error,
             on_change: |_| {},
-            on_save: |_| {},
+            on_pick_folder: |_| {},
             on_export: |_| {},
             on_export_calendar: |_| {},
             on_clear: |_| {},
             on_clear_downloads: |_| {},
             on_reset: |_| {},
             on_open_folder: |_| {},
-            on_language: |_| {},
         }
     }
 }
 
-fn render_view(form: SettingsForm, status: Option<SettingsStatus>) -> String {
+fn render_view(form: SettingsForm) -> String {
     dioxus_ssr::render_element(rsx! {
-        ViewHarness { form, status }
+        ViewHarness { form }
     })
 }
 
@@ -106,6 +103,7 @@ fn screen(props: ScreenProps) -> Element {
     let session = use_signal(|| None::<SessionState>);
     let data_version = use_signal(|| 0u64);
     let language = use_signal(|| Language::En);
+    let theme = use_signal(Default::default);
     use_context_provider(|| AppContext {
         api,
         sync,
@@ -113,6 +111,7 @@ fn screen(props: ScreenProps) -> Element {
         data_version,
         toasts,
         language,
+        theme,
     });
 
     rsx! {
@@ -148,6 +147,7 @@ fn routed_screen(props: RoutedProps) -> Element {
     let session = use_signal(|| None::<SessionState>);
     let data_version = use_signal(|| 0u64);
     let language = use_signal(|| Language::En);
+    let theme = use_signal(Default::default);
     use_context_provider(|| AppContext {
         api,
         sync,
@@ -155,6 +155,7 @@ fn routed_screen(props: RoutedProps) -> Element {
         data_version,
         toasts,
         language,
+        theme,
     });
 
     rsx! {
@@ -206,18 +207,30 @@ fn form_round_trips_the_settings_dto() {
 }
 
 #[test]
-fn the_form_shows_the_archive_retention_days() {
+fn a_saved_value_out_of_the_list_is_still_offered() {
     let mut form = form();
-    form.archive_retention_days = 30;
+    form.sync_interval_minutes = 45;
+    form.archive_retention_days = 7;
 
-    let html = common::with_locale(Language::En, || render_view(form, None));
+    let html = common::with_locale(Language::En, || render_view(form));
 
-    assert!(
-        html.contains("Keep archived items (days)"),
-        "html was {html}"
-    );
-    assert!(html.contains("value=\"30\""), "html was {html}");
-    assert!(html.contains("0 keeps them forever"), "html was {html}");
+    assert!(html.contains(">Every 45 minutes<"), "html was {html}");
+    assert!(html.contains(">7 days<"), "html was {html}");
+}
+
+#[test]
+fn the_choices_read_as_words() {
+    let html = common::with_locale(Language::En, || render_view(form()));
+
+    for text in [
+        ">Every 30 minutes<",
+        ">Every hour<",
+        ">Every 2 hours<",
+        ">90 days<",
+        ">Forever<",
+    ] {
+        assert!(html.contains(text), "missing {text}: {html}");
+    }
 }
 
 #[test]
@@ -256,6 +269,12 @@ fn the_view_lists_the_source_health() {
             last_checked_at: Some("2026-12-03T10:00:00Z".into()),
             last_error: Some("no session".into()),
         },
+        SourceStatusDto {
+            source: contracts::Source::Ellucian,
+            state: "failed".into(),
+            last_checked_at: None,
+            last_error: Some("the card is gone".into()),
+        },
     ];
 
     let html = common::with_locale(Language::En, || {
@@ -264,16 +283,20 @@ fn the_view_lists_the_source_health() {
         })
     });
 
-    assert!(html.contains("Source health"), "html was {html}");
     assert!(html.contains("Moodle"), "html was {html}");
     assert!(html.contains("Connected"), "html was {html}");
     assert!(html.contains("No session"), "html was {html}");
-    assert!(html.contains("no session"), "html was {html}");
+    assert!(html.contains("Official grades"), "html was {html}");
+    assert!(html.contains("the card is gone"), "html was {html}");
+    assert!(
+        !html.contains("no session"),
+        "the badge already says it: {html}"
+    );
 }
 
 #[test]
 fn the_view_asks_for_a_sync_when_no_source_has_been_checked() {
-    let html = common::with_locale(Language::En, || render_view(form(), None));
+    let html = common::with_locale(Language::En, || render_view(form()));
 
     assert!(
         html.contains("Run a sync to check the three sources."),
@@ -296,17 +319,6 @@ fn form_normalizes_unknown_preferences() {
 }
 
 #[test]
-fn changing_the_language_keeps_the_rest_of_the_form() {
-    let next = form().with_language(Language::Es);
-
-    assert_eq!(next.language, Language::Es);
-    assert_eq!(next.to_dto().language, "es");
-    assert_eq!(next.sync_interval_minutes, 30);
-    assert_eq!(next.downloads_dir, "C:\\Downloads");
-    assert_eq!(next.theme, "system");
-}
-
-#[test]
 fn denial_status_maps_to_the_localized_key() {
     assert_eq!(
         SettingsStatus::NotificationsDenied.key(),
@@ -316,7 +328,6 @@ fn denial_status_maps_to_the_localized_key() {
 
 #[test]
 fn every_status_maps_to_its_catalog_key() {
-    assert_eq!(SettingsStatus::Saved.key(), "settings.saved");
     assert_eq!(SettingsStatus::SaveFailed.key(), "settings.saveFailed");
     assert_eq!(SettingsStatus::ClearFailed.key(), "settings.clearFailed");
     assert_eq!(SettingsStatus::ExportFailed.key(), "settings.exportFailed");
@@ -345,53 +356,76 @@ fn every_status_maps_to_its_catalog_key() {
 }
 
 #[test]
-fn counted_and_path_statuses_interpolate_their_values() {
+fn a_result_becomes_a_toast_with_its_count_or_its_path() {
+    let title = |status: SettingsStatus| status.toast().title;
+
     common::with_locale(Language::En, || {
-        assert_eq!(SettingsStatus::Cleared(1).message(), "1 row deleted.");
-        assert_eq!(SettingsStatus::Cleared(3).message(), "3 rows deleted.");
+        assert_eq!(title(SettingsStatus::Cleared(1)), "1 record deleted.");
+        assert_eq!(title(SettingsStatus::Cleared(3)), "3 records deleted.");
         assert_eq!(
-            SettingsStatus::DownloadsCleared(1).message(),
+            title(SettingsStatus::DownloadsCleared(1)),
             "1 file deleted."
         );
         assert_eq!(
-            SettingsStatus::DownloadsCleared(2).message(),
+            title(SettingsStatus::DownloadsCleared(2)),
             "2 files deleted."
         );
+
+        let exported =
+            SettingsStatus::Exported("C:\\Downloads\\rust-app-export.json".into()).toast();
+        assert_eq!(exported.title, "Export saved");
+        assert_eq!(exported.kind, ToastKind::Success);
         assert_eq!(
-            SettingsStatus::Exported("C:\\Downloads\\rust-app-export.json".into()).message(),
-            "Export saved to C:\\Downloads\\rust-app-export.json"
+            exported.description.as_deref(),
+            Some("C:\\Downloads\\rust-app-export.json")
         );
-        assert_eq!(SettingsStatus::Saved.message(), "Settings saved.");
-        assert_eq!(
-            SettingsStatus::NotificationsDenied.message(),
-            "Notifications are blocked by the system."
-        );
+
+        let denied = SettingsStatus::NotificationsDenied.toast();
+        assert_eq!(denied.title, "Notifications are blocked by the system.");
+        assert_eq!(denied.kind, ToastKind::Warning);
+        assert_eq!(SettingsStatus::SaveFailed.toast().kind, ToastKind::Error);
     });
 }
 
 #[test]
-fn the_form_shows_the_saved_values_and_every_control() {
-    let html = common::with_locale(Language::En, || render_view(form(), None));
+fn the_view_shows_the_saved_values_and_every_control() {
+    let html = common::with_locale(Language::En, || render_view(form()));
 
-    assert!(html.contains("aria-label=\"Language\""), "html was {html}");
-    assert!(html.contains("value=\"en\""), "html was {html}");
-    assert!(html.contains("Sync interval (minutes)"), "html was {html}");
-    assert!(html.contains("value=\"30\""), "html was {html}");
-    assert!(html.contains("Downloads folder"), "html was {html}");
-    assert!(html.contains("C:\\Downloads"), "html was {html}");
-    assert!(html.contains(">Theme<"), "html was {html}");
-    assert!(html.contains("value=\"system\""), "html was {html}");
-    assert!(html.contains(">System<"), "html was {html}");
-    assert!(html.contains(">Light<"), "html was {html}");
-    assert!(html.contains(">Dark<"), "html was {html}");
+    for text in [
+        "aria-label=\"Language\"",
+        "value=\"en\"",
+        "Sync automatically",
+        "value=\"30\"",
+        "Downloads folder",
+        "C:\\Downloads",
+        ">Theme<",
+        "value=\"system\"",
+        ">System<",
+        ">Light<",
+        ">Dark<",
+        "Notify me about due dates",
+        "role=\"switch\"",
+        "Export data",
+    ] {
+        assert!(html.contains(text), "missing {text}: {html}");
+    }
+    assert!(!html.contains(">Save<"), "changes apply at once: {html}");
+}
+
+#[test]
+fn deleting_asks_before_it_acts() {
+    let html = common::with_locale(Language::En, || render_view(form()));
+
     assert!(
-        html.contains("Notify me about due dates"),
+        html.contains("aria-label=\"Delete: Downloaded files\""),
         "html was {html}"
     );
-    assert!(html.contains(">Save<"), "html was {html}");
-    assert!(html.contains("Export data"), "html was {html}");
-    assert!(html.contains("Delete data"), "html was {html}");
-    assert!(html.contains("Clear downloaded files"), "html was {html}");
+    assert!(
+        html.contains("aria-label=\"Delete: Local data\""),
+        "html was {html}"
+    );
+    assert!(!html.contains("Yes, delete"), "html was {html}");
+    assert!(!html.contains("bg-destructive"), "html was {html}");
 }
 
 #[test]
@@ -400,9 +434,9 @@ fn the_selects_mark_the_saved_choices() {
     form.language = Language::Es;
     form.theme = "dark".into();
 
-    let html = common::with_locale(Language::En, || render_view(form, None));
+    let html = common::with_locale(Language::En, || render_view(form));
 
-    assert_eq!(html.matches("selected=true").count(), 2, "html was {html}");
+    assert_eq!(html.matches("selected=true").count(), 4, "html was {html}");
     assert!(html.contains("value=\"es\""), "html was {html}");
     assert!(html.contains("value=\"dark\""), "html was {html}");
 }
@@ -413,58 +447,30 @@ fn the_form_reflects_a_dark_theme_and_enabled_notifications() {
     form.theme = "dark".into();
     form.notifications = true;
 
-    let html = common::with_locale(Language::En, || render_view(form, None));
+    let html = common::with_locale(Language::En, || render_view(form));
 
     assert!(html.contains("value=\"dark\""), "html was {html}");
     assert!(html.contains("checked"), "html was {html}");
 }
 
 #[test]
-fn the_form_copy_follows_the_locale() {
-    let html = common::with_locale(Language::Es, || render_view(form(), None));
+fn the_view_copy_follows_the_locale() {
+    let html = common::with_locale(Language::Es, || render_view(form()));
 
-    assert!(html.contains(">Idioma<"), "html was {html}");
-    assert!(
-        html.contains("Intervalo de sincronización (minutos)"),
-        "html was {html}"
-    );
-    assert!(html.contains("Carpeta de descargas"), "html was {html}");
-    assert!(html.contains(">Tema<"), "html was {html}");
-    assert!(html.contains(">Sistema<"), "html was {html}");
-    assert!(html.contains("Avisar de vencimientos"), "html was {html}");
-    assert!(html.contains(">Guardar<"), "html was {html}");
-    assert!(html.contains("Exportar datos"), "html was {html}");
-    assert!(html.contains("Borrar datos"), "html was {html}");
-    assert!(
-        html.contains("Borrar archivos descargados"),
-        "html was {html}"
-    );
-}
-
-#[test]
-fn the_status_line_renders_the_current_status() {
-    let saved = common::with_locale(Language::En, || {
-        render_view(form(), Some(SettingsStatus::Saved))
-    });
-    assert!(saved.contains("Settings saved."), "html was {saved}");
-
-    let exported = common::with_locale(Language::En, || {
-        render_view(
-            form(),
-            Some(SettingsStatus::Exported(
-                "C:\\Downloads\\rust-app-export.json".into(),
-            )),
-        )
-    });
-    assert!(
-        exported.contains("Export saved to C:\\Downloads\\rust-app-export.json"),
-        "html was {exported}"
-    );
-
-    let cleared = common::with_locale(Language::En, || {
-        render_view(form(), Some(SettingsStatus::Cleared(2)))
-    });
-    assert!(cleared.contains("2 rows deleted."), "html was {cleared}");
+    for text in [
+        ">Idioma<",
+        "Sincronizar automáticamente",
+        ">Cada 30 minutos<",
+        "Carpeta de descargas",
+        ">Tema<",
+        ">Sistema<",
+        "Avisar de vencimientos",
+        "Exportar datos",
+        ">Borrar<",
+        "Archivos descargados",
+    ] {
+        assert!(html.contains(text), "missing {text}: {html}");
+    }
 }
 
 #[test]
@@ -482,13 +488,12 @@ fn the_screen_fetches_the_settings_and_fills_the_form() {
         "calls were {calls:?}"
     );
     assert!(
-        calls.contains(&("list_sync_runs".to_string(), json!({ "limit": 10 }))),
+        calls.contains(&("list_sync_runs".to_string(), json!({ "limit": 5 }))),
         "calls were {calls:?}"
     );
     assert!(html.contains("Everything is stored on this computer."));
     assert!(html.contains("value=\"30\""), "html was {html}");
     assert!(html.contains("C:\\Downloads"), "html was {html}");
-    assert!(html.contains(">Save<"), "html was {html}");
 }
 
 #[test]
@@ -535,7 +540,6 @@ fn the_screen_lists_the_fetched_sync_runs() {
     assert!(html.contains("Partial sync"), "html was {html}");
     assert!(html.contains("12 requests"), "html was {html}");
     assert!(html.contains("banner: no session"), "html was {html}");
-    assert!(html.contains("Source health"), "html was {html}");
     assert!(html.contains("Connected"), "html was {html}");
     assert!(
         transport
@@ -573,9 +577,9 @@ fn saving_sends_the_whole_dto_and_switches_the_locale() {
     form.language = Language::Es;
 
     common::with_locale(Language::En, || {
-        let status = block_on(save_settings(&api, &form));
+        let status = block_on(save_settings(&api, &self::form(), &form));
 
-        assert_eq!(status, SettingsStatus::Saved);
+        assert_eq!(status, Ok(()));
         assert_eq!(fake.last_command(), "save_settings");
         assert_eq!(
             fake.last_args(),
@@ -605,9 +609,9 @@ fn a_rejected_save_reports_failure_without_switching_the_locale() {
     form.language = Language::Es;
 
     common::with_locale(Language::En, || {
-        let status = block_on(save_settings(&api, &form));
+        let status = block_on(save_settings(&api, &self::form(), &form));
 
-        assert_eq!(status, SettingsStatus::SaveFailed);
+        assert_eq!(status, Err(SettingsStatus::SaveFailed));
         assert_eq!(&*rust_i18n::locale(), "en");
     });
 }
@@ -623,9 +627,9 @@ fn a_denied_notification_permission_reports_its_status() {
     let mut form = form();
     form.notifications = true;
 
-    let status = block_on(save_settings(&api, &form));
+    let status = block_on(save_settings(&api, &self::form(), &form));
 
-    assert_eq!(status, SettingsStatus::NotificationsDenied);
+    assert_eq!(status, Err(SettingsStatus::NotificationsDenied));
     assert_eq!(
         transport.commands(),
         vec![
@@ -646,13 +650,26 @@ fn a_granted_notification_permission_saves_without_asking_again() {
     let mut form = form();
     form.notifications = true;
 
-    let status = block_on(save_settings(&api, &form));
+    let status = block_on(save_settings(&api, &self::form(), &form));
 
-    assert_eq!(status, SettingsStatus::Saved);
+    assert_eq!(status, Ok(()));
     assert_eq!(
         transport.commands(),
         vec!["save_settings", "notification_permission"]
     );
+}
+
+#[test]
+fn another_change_does_not_ask_for_the_permission_again() {
+    let transport = RoutedTransport::new(vec![("save_settings", Value::Null)]);
+    let api = Api::new(Rc::new(transport.clone()));
+    let mut previous = form();
+    previous.notifications = true;
+    let mut next = previous.clone();
+    next.sync_interval_minutes = 60;
+
+    assert_eq!(block_on(save_settings(&api, &previous, &next)), Ok(()));
+    assert_eq!(transport.commands(), vec!["save_settings"]);
 }
 
 #[tokio::test]
@@ -737,13 +754,13 @@ async fn a_rejected_clear_downloads_reports_failure() {
 }
 
 #[test]
-fn destructive_actions_stay_unconfirmed_outside_the_webview() {
-    assert!(!confirm_clear("Local data will be deleted. Continue?"));
+fn dropping_unsent_work_stays_unconfirmed_outside_the_webview() {
+    assert!(!confirm_clear("Discard what you added here?"));
 }
 
 #[test]
 fn the_view_offers_the_reset_and_explains_it() {
-    let html = common::with_locale(Language::En, || render_view(form(), None));
+    let html = common::with_locale(Language::En, || render_view(form()));
 
     assert!(html.contains("Start over"), "html was {html}");
     assert!(
@@ -754,14 +771,14 @@ fn the_view_offers_the_reset_and_explains_it() {
 
 #[test]
 fn the_view_offers_the_downloads_folder_action() {
-    let html = common::with_locale(Language::En, || render_view(form(), None));
+    let html = common::with_locale(Language::En, || render_view(form()));
 
     assert!(html.contains("Open downloads folder"), "html was {html}");
 }
 
 #[test]
 fn the_view_offers_the_calendar_export() {
-    let html = common::with_locale(Language::En, || render_view(form(), None));
+    let html = common::with_locale(Language::En, || render_view(form()));
 
     assert!(html.contains("Calendar"), "html was {html}");
     assert!(html.contains("Export calendar"), "html was {html}");

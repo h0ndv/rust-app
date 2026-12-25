@@ -41,7 +41,7 @@ const NAV_PATHS: [&str; 9] = [
     "/notas",
     "/horario",
     "/novedades",
-    "/buscar",
+    "/archivo",
     "/ajustes",
 ];
 

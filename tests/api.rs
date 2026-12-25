@@ -144,7 +144,7 @@ async fn every_command_is_sent_with_its_expected_name_and_arguments() {
     let _ = api.get_schedule().await;
     let _ = api.list_news().await;
     let _ = api.acknowledge(NewsKind::File, "file-1").await;
-    let _ = api.search("mining").await;
+    let _ = api.search("mining", true).await;
     let _ = api.get_settings().await;
     let _ = api.recovery_notice().await;
     let _ = api.save_settings(SettingsDto::default()).await;
@@ -154,6 +154,7 @@ async fn every_command_is_sent_with_its_expected_name_and_arguments() {
     let _ = api.clear_data().await;
     let _ = api.export_data().await;
     let _ = api.clear_downloads().await;
+    let _ = api.set_theme("dark").await;
     let _ = api.set_window_theme("dark").await;
     let _ = api.notification_permission().await;
     let _ = api.request_notification_permission().await;
@@ -164,6 +165,9 @@ async fn every_command_is_sent_with_its_expected_name_and_arguments() {
     let _ = api.list_source_status().await;
     let _ = api.list_archive().await;
     let _ = api.reset_onboarding().await;
+    let _ = api.acknowledge_all(None).await;
+    let _ = api.acknowledge_all(Some(NewsKind::File)).await;
+    let _ = api.pick_downloads_folder().await;
 
     let expected: Vec<(String, Value)> = vec![
         ("connect".into(), json!({ "source": "moodle" })),
@@ -185,7 +189,10 @@ async fn every_command_is_sent_with_its_expected_name_and_arguments() {
             "acknowledge".into(),
             json!({ "kind": "file", "id": "file-1" }),
         ),
-        ("search".into(), json!({ "query": "mining" })),
+        (
+            "search".into(),
+            json!({ "query": "mining", "remember": true }),
+        ),
         ("get_settings".into(), json!({})),
         ("recovery_notice".into(), json!({})),
         (
@@ -210,6 +217,7 @@ async fn every_command_is_sent_with_its_expected_name_and_arguments() {
         ("clear_data".into(), json!({})),
         ("export_data".into(), json!({})),
         ("clear_downloads".into(), json!({})),
+        ("set_theme".into(), json!({ "theme": "dark" })),
         ("set_window_theme".into(), json!({ "theme": "dark" })),
         ("notification_permission".into(), json!({})),
         ("request_notification_permission".into(), json!({})),
@@ -217,10 +225,13 @@ async fn every_command_is_sent_with_its_expected_name_and_arguments() {
             "send_notification".into(),
             json!({ "title": "Lab due", "body": "Lab 1 is due tomorrow" }),
         ),
-        ("list_sync_runs".into(), json!({ "limit": 10 })),
+        ("list_sync_runs".into(), json!({ "limit": 5 })),
         ("list_source_status".into(), json!({})),
         ("list_archive".into(), json!({})),
         ("reset_onboarding".into(), json!({})),
+        ("acknowledge_all".into(), json!({ "kind": null })),
+        ("acknowledge_all".into(), json!({ "kind": "file" })),
+        ("pick_downloads_folder".into(), json!({})),
     ];
 
     assert_eq!(fake.calls(), expected);

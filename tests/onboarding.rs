@@ -288,3 +288,29 @@ fn login_progress_marks_each_status() {
     assert!(html.contains("Done"), "html was {html}");
     assert!(html.contains("Waiting"), "html was {html}");
 }
+
+#[test]
+fn a_failed_source_shows_one_alert_with_its_reason() {
+    let failed = |kind| {
+        common::with_locale(Language::En, || {
+            render(
+                OnboardingState::Partial,
+                Steps::default(),
+                Some(Source::Banner),
+                None,
+                Some(kind),
+            )
+        })
+    };
+
+    let html = failed(ErrorKind::Network);
+    assert_eq!(html.matches("role=\"alert\"").count(), 1, "html was {html}");
+    assert!(html.contains("Banner could not connect"), "html was {html}");
+    assert!(html.contains("Network error."), "html was {html}");
+
+    let html = failed(ErrorKind::Internal);
+    assert!(
+        html.contains("Check the login window or retry the step."),
+        "html was {html}"
+    );
+}

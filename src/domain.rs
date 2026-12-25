@@ -83,6 +83,15 @@ pub fn task_status(value: Option<&str>) -> Option<TaskStatus> {
     Some(status)
 }
 
+/// What a student gets from each source.
+pub fn source_provides_key(source: Source) -> &'static str {
+    match source {
+        Source::Moodle => "sources.moodle",
+        Source::Ellucian => "sources.ellucian",
+        Source::Banner => "sources.banner",
+    }
+}
+
 /// Unknown kinds collapse to `Other`, matching the React view; an absent kind
 /// stays absent.
 pub fn item_kind(value: Option<&str>) -> Option<ItemKind> {
@@ -100,4 +109,28 @@ pub fn item_kind(value: Option<&str>) -> Option<ItemKind> {
     };
 
     Some(kind)
+}
+
+/// Localization key of a Moodle module.
+pub fn activity_type_key(modtype: &str) -> &'static str {
+    match modtype {
+        "assign" => "activityTypes.assign",
+        "quiz" => "activityTypes.quiz",
+        "forum" => "activityTypes.forum",
+        "url" => "activityTypes.url",
+        "page" => "activityTypes.page",
+        "folder" => "activityTypes.folder",
+        "feedback" => "activityTypes.feedback",
+        "resource" => "kinds.file",
+        _ => "kinds.activity",
+    }
+}
+
+/// What a mixed list calls an item. The id of an activity starts with its
+/// Moodle module (`assign:20191245`), which says more than "activity".
+pub fn item_label_key(kind: &str, id: &str) -> &'static str {
+    match item_kind(Some(kind)).unwrap_or(ItemKind::Other) {
+        ItemKind::Activity => activity_type_key(id.split(':').next().unwrap_or_default()),
+        kind => ITEM_KIND_KEY[kind as usize],
+    }
 }

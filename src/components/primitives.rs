@@ -7,6 +7,8 @@ pub enum ButtonVariant {
     #[default]
     Primary,
     Outline,
+    /// The action of a row: a soft fill, so a list of them stays calm.
+    Quiet,
     Ghost,
     Destructive,
 }
@@ -15,9 +17,10 @@ impl ButtonVariant {
     const fn class(self) -> &'static str {
         match self {
             Self::Primary => "bg-primary text-primary-foreground hover:bg-primary/90",
-            Self::Outline => "border border-border bg-background hover:bg-muted",
-            Self::Ghost => "hover:bg-muted",
-            Self::Destructive => "bg-destructive text-white hover:bg-red-700",
+            Self::Outline => "border border-input hover:bg-accent",
+            Self::Quiet => "bg-secondary hover:bg-accent",
+            Self::Ghost => "hover:bg-accent",
+            Self::Destructive => "bg-destructive text-white hover:bg-destructive/90",
         }
     }
 }
@@ -35,8 +38,8 @@ impl ButtonSize {
     const fn class(self) -> &'static str {
         match self {
             Self::Icon => "size-8 p-0",
-            Self::Sm => "h-7 gap-1 px-2 text-xs",
-            Self::Md => "h-9 gap-2 px-3 text-sm",
+            Self::Sm => "h-6 gap-1 px-2.5 text-xs",
+            Self::Md => "h-9 gap-2 px-4 text-sm",
         }
     }
 }
@@ -56,7 +59,7 @@ pub fn Button(
     children: Element,
 ) -> Element {
     let classes = format!(
-        "inline-flex items-center justify-center rounded-md font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 {} {} {class}",
+        "inline-flex shrink-0 items-center justify-center rounded-md font-semibold transition-colors hover:duration-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40 {} {} {class}",
         variant.class(),
         size.class()
     );
@@ -221,6 +224,66 @@ pub fn Checkbox(
     }
 }
 
+/// An on/off preference that applies at once. The row around it shows the name,
+/// so the control carries it only for assistive technology.
+#[component]
+pub fn Switch(checked: bool, label: String, onchange: EventHandler<bool>) -> Element {
+    rsx! {
+        input {
+            r#type: "checkbox",
+            role: "switch",
+            class: "relative h-5 w-9 shrink-0 cursor-pointer appearance-none rounded-full bg-input transition-colors before:absolute before:top-0.5 before:left-0.5 before:size-4 before:rounded-full before:bg-white before:transition-transform checked:bg-primary checked:before:translate-x-4 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none",
+            aria_label: label,
+            checked,
+            onchange: move |event| onchange.call(event.checked()),
+        }
+    }
+}
+
+/// A button that asks before it acts. The first press turns it into "Cancel"
+/// and brings the real action beside it, so a double click changes nothing and
+/// the keyboard focus stays in place.
+#[component]
+pub fn ConfirmButton(
+    label: String,
+    confirm: String,
+    #[props(default)] variant: ButtonVariant,
+    #[props(default = ButtonVariant::Destructive)] confirm_variant: ButtonVariant,
+    #[props(default)] disabled: bool,
+    #[props(default)] aria_label: Option<String>,
+    on_confirm: EventHandler<()>,
+) -> Element {
+    let mut asking = use_signal(|| false);
+
+    rsx! {
+        div { class: "flex shrink-0 items-center gap-2",
+            if asking() {
+                Button {
+                    size: ButtonSize::Sm,
+                    variant: confirm_variant,
+                    onclick: move |_| {
+                        asking.set(false);
+                        on_confirm.call(());
+                    },
+                    "{confirm}"
+                }
+            }
+            Button {
+                size: ButtonSize::Sm,
+                variant,
+                disabled,
+                aria_label: aria_label.filter(|_| !asking()),
+                onclick: move |_| asking.toggle(),
+                if asking() {
+                    "{t(\"common.cancel\")}"
+                } else {
+                    "{label}"
+                }
+            }
+        }
+    }
+}
+
 /// First focusable element of the shell: lets a keyboard user jump over the
 /// sidebar straight to the screen.
 #[component]
@@ -238,6 +301,7 @@ pub fn SkipLink() -> Element {
 pub enum AlertVariant {
     #[default]
     Info,
+    Success,
     Warning,
     Destructive,
 }
@@ -245,11 +309,10 @@ pub enum AlertVariant {
 impl AlertVariant {
     const fn class(self) -> &'static str {
         match self {
-            Self::Info => "border-info/40 bg-info/5 text-info-foreground",
-            Self::Warning => "border-warning/40 bg-warning/5 text-warning-foreground",
-            Self::Destructive => {
-                "border-destructive/40 bg-destructive/5 text-destructive-foreground"
-            }
+            Self::Info => "bg-secondary",
+            Self::Success => "bg-success text-success-foreground",
+            Self::Warning => "bg-warning text-warning-foreground",
+            Self::Destructive => "bg-error text-error-foreground",
         }
     }
 }
@@ -261,7 +324,7 @@ pub fn Alert(
     children: Element,
 ) -> Element {
     let classes = format!(
-        "flex flex-col gap-1 rounded-md border p-3 text-sm {} {class}",
+        "flex flex-col gap-1 rounded-lg p-3 {} {class}",
         variant.class()
     );
 
@@ -284,12 +347,11 @@ pub enum BadgeVariant {
 impl BadgeVariant {
     const fn class(self) -> &'static str {
         match self {
-            Self::Default => "border-transparent bg-primary text-primary-foreground",
-            Self::Secondary => "border-transparent bg-secondary text-secondary-foreground",
-            Self::Outline => "border-border text-foreground",
-            Self::Destructive => "border-transparent bg-destructive text-white",
-            Self::Success => "border-transparent bg-success/15 text-success-foreground",
-            Self::Warning => "border-transparent bg-warning/15 text-warning-foreground",
+            Self::Default => "bg-link/10 text-link",
+            Self::Secondary | Self::Outline => "bg-secondary text-secondary-foreground",
+            Self::Destructive => "bg-error text-error-foreground",
+            Self::Success => "bg-success text-success-foreground",
+            Self::Warning => "bg-warning text-warning-foreground",
         }
     }
 }
@@ -301,32 +363,12 @@ pub fn Badge(
     children: Element,
 ) -> Element {
     let classes = format!(
-        "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium {} {class}",
+        "inline-flex shrink-0 items-center gap-1 rounded-sm px-1.5 py-px text-xs font-semibold {} {class}",
         variant.class()
     );
 
     rsx! {
         span { class: classes, {children} }
-    }
-}
-
-#[component]
-pub fn Progress(value: u8, #[props(default)] class: String) -> Element {
-    let value = value.min(100);
-    let classes = format!("h-2 w-full overflow-hidden rounded-full bg-muted {class}");
-
-    rsx! {
-        div {
-            role: "progressbar",
-            aria_valuemin: "0",
-            aria_valuemax: "100",
-            aria_valuenow: "{value}",
-            class: classes,
-            div {
-                class: "h-full bg-primary transition-[width] duration-300",
-                style: "width: {value}%",
-            }
-        }
     }
 }
 
@@ -366,5 +408,50 @@ pub fn Spinner(#[props(default)] class: String) -> Element {
 
     rsx! {
         span { class: classes, aria_hidden: "true" }
+    }
+}
+
+/// One choice of a [`TabBar`]; `count` says how many items it holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TabItem<T: Clone + PartialEq + 'static> {
+    pub value: T,
+    pub label: String,
+    pub count: Option<usize>,
+}
+
+/// Filters of a list, drawn as underlined tabs across the sheet. They are
+/// toggle buttons, not ARIA tabs: the list below is one region that changes.
+#[component]
+pub fn TabBar<T: Clone + PartialEq + 'static>(
+    items: Vec<TabItem<T>>,
+    active: T,
+    aria_label: String,
+    on_change: EventHandler<T>,
+) -> Element {
+    rsx! {
+        div {
+            class: "-mx-10 flex gap-6 overflow-x-auto border-b border-border px-10",
+            role: "group",
+            aria_label,
+            for TabItem { value, label, count } in items {
+                button {
+                    key: "{label}",
+                    r#type: "button",
+                    class: if value == active {
+                        "flex shrink-0 cursor-pointer items-baseline gap-1.5 pt-1 pb-3 font-semibold shadow-[inset_0_-2px_var(--foreground)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+                    } else {
+                        "flex shrink-0 cursor-pointer items-baseline gap-1.5 pt-1 pb-3 text-secondary-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+                    },
+                    aria_pressed: (value == active).to_string(),
+                    onclick: move |_| on_change.call(value.clone()),
+                    "{label}"
+                    if let Some(count) = count {
+                        span { class: "font-mono text-xs font-normal text-muted-foreground",
+                            "{count}"
+                        }
+                    }
+                }
+            }
+        }
     }
 }

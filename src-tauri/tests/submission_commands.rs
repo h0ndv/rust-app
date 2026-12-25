@@ -39,6 +39,7 @@ fn a_graded_view_becomes_a_detail_with_grade_and_feedback() {
         course_section: Some("00G".into()),
         course_shortname: Some("30061.202620".into()),
         course_teacher: Some("Docente".into()),
+        url: Some("https://example.test/mod/assign/view.php?id=21932246".into()),
         ..Default::default()
     };
     let view =
@@ -47,6 +48,7 @@ fn a_graded_view_becomes_a_detail_with_grade_and_feedback() {
     let detail = detail_dto(&context, &view, None, Vec::new(), Vec::new());
 
     assert!(detail.graded);
+    assert_eq!(detail.url, context.url);
     assert_eq!(detail.grade, Some(6.5));
     assert!(detail.grading.is_some());
     assert!(detail.form.is_none());
@@ -251,6 +253,14 @@ fn a_local_detail_is_the_offline_fallback() {
     assert!(submitted.grading.is_none());
 
     let pending = local_detail(&base, Vec::new());
+    let described = local_detail(
+        &TaskContextRow {
+            description: "Uno\nDos".into(),
+            ..base.clone()
+        },
+        Vec::new(),
+    );
+    assert_eq!(described.description_html, "<p>Uno</p><p>Dos</p>");
     assert_eq!(pending.submission.state, SubmissionState::Unknown);
     assert!(!pending.submitted);
     assert!(!pending.graded);

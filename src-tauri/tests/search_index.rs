@@ -94,6 +94,35 @@ async fn hits_carry_the_course_title() {
 }
 
 #[tokio::test]
+async fn a_file_and_its_moodle_page_are_one_hit() {
+    let pool = pool_with(&[
+        ("activity", "resource:1", "Guía", ""),
+        ("file", "f1", "Guía", ""),
+        ("activity", "resource:2", "Guía sin archivo", ""),
+    ])
+    .await;
+    for statement in [
+        "INSERT INTO courses (id, source, fullname) VALUES ('c1', 'moodle', 'Course')",
+        "INSERT INTO activities (id, course_id, name, modtype)
+         VALUES ('resource:1', 'c1', 'Guía', 'resource'),
+                ('resource:2', 'c1', 'Guía sin archivo', 'resource')",
+        "INSERT INTO files (id, course_id, name, url) VALUES ('f1', 'c1', 'Guía', 'https://example.test/f')",
+    ] {
+        sqlx::query(statement).execute(&pool).await.unwrap();
+    }
+
+    let mut ids = search_hits(&pool, "guia")
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|hit| hit.id)
+        .collect::<Vec<_>>();
+    ids.sort();
+
+    assert_eq!(ids, ["f1", "resource:2"]);
+}
+
+#[tokio::test]
 async fn a_blank_query_finds_nothing() {
     let pool = pool_with(&[("activity", "a1", "Taller", "reglas")]).await;
 

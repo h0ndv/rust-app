@@ -57,6 +57,47 @@ pub async fn acknowledge(pool: &SqlitePool, kind: &str, id: &str) -> Result<(), 
     Ok(())
 }
 
+/// Marks every unread item as seen, or only those of one kind. Returns how many
+/// items changed.
+pub async fn acknowledge_all(pool: &SqlitePool, kind: Option<&str>) -> Result<u64, AppError> {
+    let tables = match kind {
+        None => vec!["activities", "files", "announcements"],
+        Some("activity") => vec!["activities"],
+        Some("file") => vec!["files"],
+        Some("announcement") => vec!["announcements"],
+        Some(other) => return Err(AppError::Internal(format!("unknown type: {other}"))),
+    };
+    let failed = |e: sqlx::Error| AppError::Internal(format!("could not recognize the items: {e}"));
+
+    let now = Utc::now().to_rfc3339();
+    let mut transaction = pool.begin().await.map_err(failed)?;
+    let mut changed = 0;
+
+    for table in tables {
+        sqlx::query(&format!(
+            "UPDATE events SET acknowledged_at = ?
+             WHERE acknowledged_at IS NULL
+               AND entity_id IN (SELECT id FROM {table} WHERE acknowledged_at IS NULL)"
+        ))
+        .bind(&now)
+        .execute(&mut *transaction)
+        .await
+        .map_err(failed)?;
+
+        changed += sqlx::query(&format!(
+            "UPDATE {table} SET acknowledged_at = ? WHERE acknowledged_at IS NULL"
+        ))
+        .bind(&now)
+        .execute(&mut *transaction)
+        .await
+        .map_err(failed)?
+        .rows_affected();
+    }
+
+    transaction.commit().await.map_err(failed)?;
+    Ok(changed)
+}
+
 /// Archives what has not been seen for 7 days, only from courses that synced
 /// well in the last hour. A failed course archives nothing.
 pub async fn archive_stale(pool: &SqlitePool, now: DateTime<Utc>) -> Result<u64, AppError> {

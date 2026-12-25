@@ -5,8 +5,8 @@ use contracts::{SessionState, Source};
 use dioxus::prelude::*;
 
 use crate::api::Api;
-use crate::components::{Alert, AlertVariant, Button, ButtonVariant, LanguageSelect};
-use crate::domain::source_label;
+use crate::components::{Alert, AlertVariant, Button, ButtonVariant, LanguageSelect, RowText};
+use crate::domain::{source_label, source_provides_key};
 use crate::error::{ERROR_KEY, ErrorKind};
 use crate::i18n::{Language, resolve_language, t};
 use crate::icons;
@@ -84,7 +84,7 @@ pub fn LoginProgress(steps: Steps, #[props(default)] stalled_source: Option<Sour
     let aria = t("onboarding.steps.aria");
 
     rsx! {
-        ol { class: "flex flex-col gap-3", aria_label: aria,
+        ol { class: "flex flex-col divide-y divide-border rounded-2xl bg-card px-6 py-1.5", aria_label: aria,
             for source in STEP_ORDER {
                 LoginStep {
                     key: "{source:?}",
@@ -111,10 +111,10 @@ fn LoginStep(source: Source, status: StepStatus, stalled: bool) -> Element {
     };
 
     rsx! {
-        li { class: "flex items-center gap-3 text-sm", "data-status": state,
+        li { class: "flex min-h-14 items-center gap-3.5 py-2", "data-status": state,
             span { class: "flex size-5 items-center justify-center",
                 if stalled || status == StepStatus::Failed {
-                    {icons::x("size-4 text-destructive-foreground")}
+                    {icons::x("size-4 text-error-foreground")}
                 } else if status == StepStatus::Done {
                     {icons::check("size-4 text-success-foreground")}
                 } else if status == StepStatus::Active {
@@ -123,8 +123,8 @@ fn LoginStep(source: Source, status: StepStatus, stalled: bool) -> Element {
                     {icons::circle("size-3 text-muted-foreground/50")}
                 }
             }
-            span { class: "min-w-24 font-medium", "{source_label(source)}" }
-            span { class: "text-muted-foreground", "{label}" }
+            RowText { title: source_label(source), meta: t(source_provides_key(source)) }
+            span { class: "text-xs text-muted-foreground", "{label}" }
         }
     }
 }
@@ -153,21 +153,21 @@ pub fn OnboardingView(
                 div { class: "flex w-full max-w-lg flex-col gap-6",
                     header { class: "flex items-start justify-between gap-3",
                         div { class: "flex flex-col gap-2",
-                            h1 { class: "text-3xl font-semibold tracking-tight text-primary",
+                            h1 { class: "font-heading text-[40px]/12 font-normal tracking-[-1px]",
                                 "rust-app"
                             }
-                            p { class: "text-sm text-muted-foreground",
+                            p { class: "text-secondary-foreground",
                                 "{t(\"onboarding.tagline\")}"
                             }
                         }
                         {selector}
                     }
-                    section { class: "flex flex-col gap-3 rounded-xl border border-border p-5",
+                    section { class: "flex flex-col gap-3 rounded-2xl bg-card px-6 py-5",
                         div { class: "flex items-center gap-2 font-medium",
-                            {icons::shield_check("size-4 text-primary")}
+                            {icons::shield("size-4 text-link")}
                             "{t(\"onboarding.beforeStart\")}"
                         }
-                        ul { class: "flex list-disc flex-col gap-1 pl-5 text-sm text-muted-foreground",
+                        ul { class: "flex list-disc flex-col gap-1 pl-5 text-secondary-foreground",
                             li { "{t(\"onboarding.privacy\")}" }
                             li { "{t(\"onboarding.writePath\")}" }
                             li { "{t(\"onboarding.password\")}" }
@@ -192,6 +192,12 @@ pub fn OnboardingView(
         .map(|source| t("onboarding.stalledTitle").replace("%{source}", source_label(source)));
     let failed_title = failed_source
         .map(|source| t("onboarding.failedTitle").replace("%{source}", source_label(source)));
+    let error_title = failed_title.or_else(|| error.map(|_| t("onboarding.unexpectedError")));
+    // An internal error has no reason a student can act on.
+    let reason = match error {
+        Some(kind) if kind != ErrorKind::Internal => t(ERROR_KEY[kind as usize]),
+        _ => t("onboarding.failedBody"),
+    };
     // While the loop is connecting, only a stalled step may be retried: a
     // failed source earlier in the list waits for the loop to finish, so two
     // logins never race for the shared auth window.
@@ -207,8 +213,8 @@ pub fn OnboardingView(
             div { class: "flex w-full max-w-lg flex-col gap-6",
                 div { class: "flex items-start justify-between gap-3",
                     header { class: "flex flex-col gap-1",
-                        h1 { class: "text-2xl font-semibold tracking-tight", "{t(title_key)}" }
-                        p { class: "text-sm text-muted-foreground", "{t(body_key)}" }
+                        h1 { class: "font-heading text-[40px]/12 font-normal tracking-[-1px]", "{t(title_key)}" }
+                        p { class: "text-secondary-foreground", "{t(body_key)}" }
                     }
                     {selector}
                 }
@@ -216,19 +222,13 @@ pub fn OnboardingView(
                 if let Some(title) = stalled_title {
                     Alert { variant: AlertVariant::Destructive,
                         div { class: "font-medium", "{title}" }
-                        div { class: "text-muted-foreground", "{t(\"onboarding.stalledBody\")}" }
+                        div { "{t(\"onboarding.stalledBody\")}" }
                     }
                 }
-                if let Some(title) = failed_title {
+                if let Some(title) = error_title {
                     Alert { variant: AlertVariant::Destructive,
                         div { class: "font-medium", "{title}" }
-                        div { class: "text-muted-foreground", "{t(\"onboarding.failedBody\")}" }
-                    }
-                }
-                if let Some(kind) = error {
-                    Alert { variant: AlertVariant::Destructive,
-                        div { class: "font-medium", "{t(\"onboarding.unexpectedError\")}" }
-                        div { class: "text-muted-foreground", "{t(ERROR_KEY[kind as usize])}" }
+                        div { "{reason}" }
                     }
                 }
                 div { class: "flex flex-wrap gap-2",
@@ -254,7 +254,6 @@ pub fn OnboardingView(
 fn language_control(language: Language, app: Option<AppContext>) -> Element {
     rsx! {
         LanguageSelect {
-            class: "rounded-md border border-border bg-background px-2 py-1 text-sm",
             aria_label: t("onboarding.language"),
             value: language,
             on_change: move |next: Language| {

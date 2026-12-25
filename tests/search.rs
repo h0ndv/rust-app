@@ -113,7 +113,7 @@ fn a_hit_shows_the_kind_badge_title_and_body() {
 
     let html = common::with_locale(Language::En, || render_results(results(vec![item])));
 
-    assert!(html.contains(">Activity<"), "html was {html}");
+    assert!(html.contains("Activity</span>"), "html was {html}");
     assert!(html.contains("Lab 1"), "html was {html}");
     assert!(html.contains("Guía de laboratorio"), "html was {html}");
     assert!(!html.contains("<a "), "html was {html}");
@@ -125,11 +125,8 @@ fn a_hit_without_a_body_omits_the_paragraph() {
         render_results(results(vec![orphan(hit("file"))]))
     });
 
-    assert!(html.contains(">File<"), "html was {html}");
-    assert!(
-        !html.contains("text-xs text-muted-foreground"),
-        "html was {html}"
-    );
+    assert!(html.contains("File</span>"), "html was {html}");
+    assert!(!html.contains("line-clamp-2"), "html was {html}");
 }
 
 #[test]
@@ -164,7 +161,7 @@ fn the_filter_chips_mark_the_active_one() {
     #[component]
     fn ChipsHarness(filter: SearchFilter) -> Element {
         rsx! {
-            SearchFilters { active: filter, on_change: |_| {} }
+            SearchFilters { active: filter, counts: vec![4, 1, 2, 1], on_change: |_| {} }
         }
     }
 
@@ -178,8 +175,12 @@ fn the_filter_chips_mark_the_active_one() {
         html.contains("aria-label=\"Filter results\""),
         "html was {html}"
     );
-    assert!(html.contains("Tasks"), "html was {html}");
-    assert!(html.contains("bg-primary"), "html was {html}");
+    assert!(html.contains("Activities"), "html was {html}");
+    assert_eq!(
+        html.matches("aria-pressed=\"true\"").count(),
+        1,
+        "html was {html}"
+    );
 }
 
 #[test]
@@ -277,7 +278,7 @@ fn the_result_copy_follows_the_locale() {
 
     common::with_locale(Language::Es, || {
         let html = render_results(results(vec![item]));
-        assert!(html.contains(">Archivo<"), "html was {html}");
+        assert!(html.contains("Archivo</span>"), "html was {html}");
 
         let note = render_results(empty);
         assert!(
@@ -349,6 +350,21 @@ fn a_grouped_hit_links_to_its_course_and_focus() {
 }
 
 #[test]
+fn an_assignment_opens_its_own_screen() {
+    let mut item = hit("activity");
+    item.id = "assign:7".into();
+    let html = common::with_locale(Language::En, || render_routed(results(vec![item])));
+
+    let detail = Route::TaskDetail {
+        id: "assign:7".into(),
+    };
+    assert!(
+        html.contains(&format!("href=\"{detail}\"")),
+        "html was {html}"
+    );
+}
+
+#[test]
 fn an_announcement_link_carries_no_focus() {
     let html = common::with_locale(Language::En, || {
         render_routed(results(vec![hit("announcement")]))
@@ -387,6 +403,7 @@ fn a_new_query_in_the_route_reloads_the_results() {
         let session = use_signal(|| None::<SessionState>);
         let data_version = use_signal(|| 0u64);
         let language = use_signal(|| Language::En);
+        let theme = use_signal(Default::default);
         use_context_provider(|| AppContext {
             api,
             sync,
@@ -394,6 +411,7 @@ fn a_new_query_in_the_route_reloads_the_results() {
             data_version,
             toasts,
             language,
+            theme,
         });
 
         let q = use_signal(|| Some(props.initial.clone()));
@@ -455,6 +473,7 @@ fn screen(props: ScreenProps) -> Element {
     let session = use_signal(|| None::<SessionState>);
     let data_version = use_signal(|| 0u64);
     let language = use_signal(|| Language::En);
+    let theme = use_signal(Default::default);
     use_context_provider(|| AppContext {
         api,
         sync,
@@ -462,6 +481,7 @@ fn screen(props: ScreenProps) -> Element {
         data_version,
         toasts,
         language,
+        theme,
     });
 
     rsx! {
@@ -577,9 +597,46 @@ fn submitting_trims_the_query_and_fetches_the_hits() {
     });
 
     assert_eq!(fake.last_command(), "search");
-    assert_eq!(fake.last_args(), json!({ "query": "minería" }));
+    assert_eq!(
+        fake.last_args(),
+        json!({ "query": "minería", "remember": true })
+    );
     assert!(html.contains("Lab 1"), "html was {html}");
-    assert!(html.contains(">Activity<"), "html was {html}");
+    assert!(html.contains("Activity</span>"), "html was {html}");
+}
+
+#[test]
+fn typing_searches_without_keeping_the_query() {
+    let fake = FakeTransport::ok(search_payload());
+
+    let html = common::with_locale(Language::En, || {
+        let (mut vdom, listeners) = mounted(fake.clone());
+        let input = listeners.input.expect("an input listener");
+
+        let runtime = vdom.runtime();
+        runtime.handle_event("input", form_event("mineria "), input);
+        vdom.process_events();
+        vdom.render_immediate(&mut NoOpMutations);
+        vdom.render_immediate(&mut NoOpMutations);
+
+        dioxus_ssr::render(&vdom)
+    });
+
+    assert_eq!(fake.last_command(), "search");
+    assert_eq!(
+        fake.last_args(),
+        json!({ "query": "mineria", "remember": false })
+    );
+    assert!(html.contains("Lab 1"), "html was {html}");
+}
+
+#[test]
+fn a_hit_names_the_type_of_the_activity() {
+    let mut item = orphan(hit("activity"));
+    item.id = "quiz:9".into();
+    let html = common::with_locale(Language::En, || render_results(results(vec![item])));
+
+    assert!(html.contains("Quiz</span>"), "html was {html}");
 }
 
 #[test]

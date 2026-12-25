@@ -1,18 +1,19 @@
 use contracts::{TaskDto, TaskFilter};
 use dioxus::prelude::*;
 
-use crate::components::primitives::{Button, ButtonSize, ButtonVariant};
-use crate::components::{EmptyNote, ErrorNote, Loading, Screen};
+use crate::components::{
+    Badge, CARD_LIST, EmptyNote, ErrorNote, Loading, RowLink, RowText, Screen, Section, TabBar,
+    TabItem,
+};
 use crate::course::course_name;
 use crate::domain::{TaskStatus, task_status};
+use crate::features::home::task_route;
 use crate::format::{format_date_local, format_grade};
 use crate::i18n::{Language, resolve_language, t};
-use crate::open::open_in_app;
-use crate::router::Route;
-use crate::state::{spawn_future, use_app};
+use crate::state::use_app;
 
 /// Pending goes first: overdue work is often long and mostly settled.
-const GROUPS: [(TaskStatus, &str); 7] = [
+pub(crate) const GROUPS: [(TaskStatus, &str); 7] = [
     (TaskStatus::Pending, "tasks.groups.pending"),
     (TaskStatus::Overdue, "tasks.groups.overdue"),
     (TaskStatus::Submitted, "tasks.groups.submitted"),
@@ -70,67 +71,29 @@ fn active_language() -> Language {
     resolve_language(&rust_i18n::locale())
 }
 
+/// The whole row opens the task: its detail, or its course when it is a quiz.
 #[component]
-fn TaskRow(
-    task: TaskDto,
-    language: Language,
-    on_open: EventHandler<String>,
-    on_detail: EventHandler<String>,
-) -> Element {
-    let due = format_date_local(task.due_at, language);
-    let url = task.url.clone();
+fn TaskRow(task: TaskDto, language: Language) -> Element {
     let course = course_name(&task.course_name);
-    let detail_id = task.id.clone();
-    let detail_label = format!("{}: {}", t("taskDetail.viewDetail"), task.title);
-    // The orchestrator keys assignments as `assign:<cmid>`; the list also
-    // carries quizzes, and `get_task_detail` only accepts assignments.
-    let detailable = task.id.starts_with("assign:");
+    let meta = match task.course_section.as_deref() {
+        Some(section) => format!("{} · {section}", course.short),
+        None => course.short.clone(),
+    };
 
     rsx! {
-        li { class: "flex flex-wrap items-center gap-3 p-3",
-            div { class: "flex min-w-0 flex-1 flex-col",
-                span { class: "flex min-w-0 items-center gap-2",
-                    span { class: "truncate font-medium", "{task.title}" }
-                    if task.is_new {
-                        span { class: "rounded bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary",
-                            "{t(\"common.new\")}"
-                        }
-                    }
+        li {
+            RowLink { route: task_route(&task), class: "min-h-14",
+                RowText { title: task.title, meta, meta_title: course.tooltip() }
+                if task.is_new {
+                    Badge { "{t(\"common.new\")}" }
                 }
-                span { class: "flex min-w-0 items-center gap-2 text-xs text-muted-foreground",
-                    span { class: "truncate", title: course.tooltip(), "{course.short}" }
-                    if let Some(section) = task.course_section.as_deref() {
-                        span { class: "shrink-0 rounded border border-border px-1.5 py-0.5",
-                            "{section}"
-                        }
-                    }
-                    if let Some(shortname) = task.course_shortname.as_deref() {
-                        span { class: "shrink-0 rounded border border-border px-1.5 py-0.5",
-                            "{shortname}"
-                        }
-                    }
+                span { class: "shrink-0 text-xs text-secondary-foreground",
+                    "{format_date_local(task.due_at, language)}"
                 }
-            }
-            span { class: "text-xs text-muted-foreground", "{due}" }
-            if let Some(grade) = task.grade {
-                span { class: "text-sm font-medium", "{format_grade(Some(grade), language)}" }
-            }
-            if detailable {
-                Button {
-                    size: ButtonSize::Sm,
-                    variant: ButtonVariant::Outline,
-                    aria_label: detail_label,
-                    onclick: move |_| on_detail.call(detail_id.clone()),
-                    "{t(\"taskDetail.viewDetail\")}"
-                }
-            }
-            if let Some(url) = url {
-                Button {
-                    size: ButtonSize::Sm,
-                    variant: ButtonVariant::Ghost,
-                    class: "text-primary",
-                    onclick: move |_| on_open.call(url.clone()),
-                    "{t(\"common.open\")}"
+                if let Some(grade) = task.grade {
+                    span { class: "shrink-0 font-semibold",
+                        "{format_grade(Some(grade), language)}"
+                    }
                 }
             }
         }
@@ -138,11 +101,7 @@ fn TaskRow(
 }
 
 #[component]
-pub fn TasksView(
-    tasks: Vec<TaskDto>,
-    on_open: EventHandler<String>,
-    on_detail: EventHandler<String>,
-) -> Element {
+pub fn TasksView(tasks: Vec<TaskDto>) -> Element {
     let language = active_language();
 
     if tasks.is_empty() {
@@ -166,15 +125,12 @@ pub fn TasksView(
         .collect();
 
     rsx! {
-        div { class: "flex flex-col gap-6",
+        div { class: "flex flex-col gap-7",
             for (status, key, items) in groups {
-                section { key: "{status:?}", class: "flex flex-col gap-2",
-                    h3 { class: "text-xs font-semibold tracking-wide text-muted-foreground uppercase",
-                        "{t(key)}"
-                    }
-                    ul { class: "flex flex-col divide-y divide-border rounded-lg border border-border",
+                Section { key: "{status:?}", title: t(key), note: items.len().to_string(),
+                    ul { class: CARD_LIST,
                         for task in items {
-                            TaskRow { key: "{task.id}", task, language, on_open, on_detail }
+                            TaskRow { key: "{task.id}", task, language }
                         }
                     }
                 }
@@ -190,31 +146,19 @@ pub fn TaskFilters(
     active: TaskTab,
     on_change: EventHandler<TaskTab>,
 ) -> Element {
-    let label = |tab: TaskTab, key: &str| match &tasks {
-        Some(tasks) => {
-            let count = tasks.iter().filter(|task| tab.holds(task)).count();
-            format!("{} ({count})", t(key))
-        }
-        None => t(key),
-    };
+    let items = TASK_TABS
+        .into_iter()
+        .map(|(value, key)| TabItem {
+            value,
+            label: t(key),
+            count: tasks
+                .as_ref()
+                .map(|tasks| tasks.iter().filter(|task| value.holds(task)).count()),
+        })
+        .collect::<Vec<_>>();
 
     rsx! {
-        div { class: "flex flex-wrap gap-2", role: "group", aria_label: t("tasks.title"),
-            for (value, key) in TASK_TABS {
-                Button {
-                    key: "{key}",
-                    size: ButtonSize::Sm,
-                    variant: if value == active {
-                        ButtonVariant::Primary
-                    } else {
-                        ButtonVariant::Outline
-                    },
-                    aria_pressed: (value == active).to_string(),
-                    onclick: move |_| on_change.call(value),
-                    "{label(value, key)}"
-                }
-            }
-        }
+        TabBar { items, active, aria_label: t("tasks.title"), on_change }
     }
 }
 
@@ -234,30 +178,9 @@ pub fn TasksScreen() -> Element {
         Some(Ok(tasks)) => Some(tasks),
         _ => None,
     };
-    let actions = rsx! {
-        TaskFilters { tasks: loaded, active: TAB(), on_change: move |tab| *TAB.write() = tab }
-    };
-
-    let on_open = {
-        let api = app.api.clone();
-        let toasts = app.toasts.clone();
-        move |url: String| {
-            let api = api.clone();
-            let toasts = toasts.clone();
-            spawn_future(async move {
-                open_in_app(&api, &toasts, &url).await;
-            });
-        }
-    };
-
-    let navigator = use_navigator();
-    let on_detail = move |id: String| {
-        navigator.push(Route::TaskDetail { id });
-    };
-
     let body = match tasks.cloned() {
         Some(Ok(tasks)) => rsx! {
-            TasksView { tasks: filter_tasks(&tasks, TAB()), on_open, on_detail }
+            TasksView { tasks: filter_tasks(&tasks, TAB()) }
         },
         Some(Err(error)) => {
             rsx! { ErrorNote { kind: error.kind, on_retry: move |_| tasks.restart() } }
@@ -266,7 +189,8 @@ pub fn TasksScreen() -> Element {
     };
 
     rsx! {
-        Screen { title: t("tasks.title"), subtitle: t("tasks.subtitle"), actions,
+        Screen { title: t("tasks.title"), subtitle: t("tasks.subtitle"),
+            TaskFilters { tasks: loaded, active: TAB(), on_change: move |tab| *TAB.write() = tab }
             {body}
         }
     }

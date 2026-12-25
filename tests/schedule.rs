@@ -40,7 +40,7 @@ fn position(html: &str, needle: &str) -> usize {
 }
 
 #[test]
-fn renders_seven_day_columns_and_empty_state() {
+fn the_week_has_five_days_and_says_which_are_free() {
     let html = common::with_locale(Language::En, || {
         render(vec![block(
             "calc", 1, "Calculus", "08:00", "09:30", None, None,
@@ -49,11 +49,99 @@ fn renders_seven_day_columns_and_empty_state() {
 
     assert!(html.contains("Monday"), "html was {html}");
     assert!(html.contains("08:00"), "html was {html}");
-    assert!(html.contains("No classes"), "html was {html}");
-    assert_eq!(html.matches("<section").count(), 7, "html was {html}");
-    assert!(html.contains("md:grid-cols-2"), "html was {html}");
-    assert!(html.contains("xl:grid-cols-7"), "html was {html}");
-    assert_eq!(html.matches("No classes").count(), 6, "html was {html}");
+    assert_eq!(html.matches("<section").count(), 5, "html was {html}");
+    assert!(html.contains("lg:grid-cols-5"), "html was {html}");
+    assert_eq!(html.matches("No classes").count(), 4, "html was {html}");
+}
+
+#[test]
+fn a_weekend_day_shows_only_with_classes() {
+    let html = common::with_locale(Language::En, || {
+        render(vec![
+            block("a", 1, "A", "08:00", "09:00", None, None),
+            block("b", 6, "B", "08:00", "09:00", None, None),
+        ])
+    });
+
+    assert!(html.contains(">Saturday<"), "html was {html}");
+    assert!(!html.contains(">Sunday<"), "html was {html}");
+    assert!(html.contains("lg:grid-cols-6"), "html was {html}");
+}
+
+#[test]
+fn the_blocks_of_one_class_join_across_a_short_break() {
+    let joined = common::with_locale(Language::En, || {
+        render(vec![
+            block("b", 1, "ITIL", "19:35", "20:15", Some("505"), None),
+            block("a", 1, "ITIL", "18:40", "19:20", Some("505"), None),
+        ])
+    });
+    assert_eq!(joined.matches("<article").count(), 1, "html was {joined}");
+    assert!(joined.contains("18:40 – 20:15"), "html was {joined}");
+
+    let apart = common::with_locale(Language::En, || {
+        render(vec![
+            block("a", 1, "ITIL", "18:40", "19:20", Some("505"), None),
+            block("b", 1, "ITIL", "19:36", "20:15", Some("505"), None),
+            block("c", 1, "ITIL", "20:15", "21:00", Some("307"), None),
+            block("d", 2, "ITIL", "21:00", "21:30", Some("307"), None),
+        ])
+    });
+    assert_eq!(apart.matches("<article").count(), 4, "html was {apart}");
+}
+
+#[test]
+fn classes_at_the_same_time_share_the_width_of_the_day() {
+    let html = common::with_locale(Language::En, || {
+        render(vec![
+            block("a", 1, "A", "08:00", "10:00", None, None),
+            block("b", 1, "B", "09:00", "11:00", None, None),
+            block("c", 2, "C", "08:00", "10:00", None, None),
+        ])
+    });
+
+    assert_eq!(html.matches("--width:50.00%").count(), 2, "html was {html}");
+    assert_eq!(html.matches("--left:50.00%").count(), 1, "html was {html}");
+    assert_eq!(
+        html.matches("--width:100.00%").count(),
+        1,
+        "html was {html}"
+    );
+}
+
+#[test]
+fn a_class_without_a_time_turns_the_grid_into_lists() {
+    let mut loose = block("a", 1, "A", "08:00", "09:00", None, None);
+    loose.end = None;
+
+    let html = common::with_locale(Language::En, || {
+        render(vec![
+            loose,
+            block("b", 2, "B", "08:00", "09:00", None, None),
+        ])
+    });
+
+    assert!(!html.contains("--top"), "html was {html}");
+    assert!(!html.contains("lg:absolute"), "html was {html}");
+}
+
+#[test]
+fn today_is_marked() {
+    let html = common::with_locale(Language::En, || {
+        dioxus_ssr::render_element(rsx! {
+            ScheduleView {
+                events: vec![block("a", 1, "A", "08:00", "09:00", None, None)],
+                today: 3,
+            }
+        })
+    });
+
+    assert_eq!(
+        html.matches("aria-current=\"date\"").count(),
+        1,
+        "html was {html}"
+    );
+    assert!(position(&html, "aria-current=\"date\"") < position(&html, ">Wednesday<"));
 }
 
 #[test]
@@ -64,8 +152,8 @@ fn weekdays_start_on_monday() {
 
     let monday = position(&html, ">Monday<");
     let tuesday = position(&html, ">Tuesday<");
-    let sunday = position(&html, ">Sunday<");
-    assert!(monday < tuesday && tuesday < sunday, "html was {html}");
+    let friday = position(&html, ">Friday<");
+    assert!(monday < tuesday && tuesday < friday, "html was {html}");
 }
 
 #[test]
@@ -177,9 +265,9 @@ fn shows_room_and_instructor_only_when_present() {
 
     assert!(html.contains("B-12"), "html was {html}");
     assert!(html.contains("Ada Lovelace"), "html was {html}");
-    assert_eq!(html.matches("No room").count(), 1, "html was {html}");
-    assert_eq!(html.matches("B-12").count(), 1, "html was {html}");
-    assert_eq!(html.matches("Ada Lovelace").count(), 1, "html was {html}");
+    assert_eq!(html.matches(">No room<").count(), 1, "html was {html}");
+    assert_eq!(html.matches(">B-12<").count(), 1, "html was {html}");
+    assert_eq!(html.matches(">Ada Lovelace<").count(), 1, "html was {html}");
 }
 
 #[test]
@@ -193,7 +281,7 @@ fn a_missing_title_start_end_and_room_fall_back() {
     let html = common::with_locale(Language::En, || render(vec![event]));
 
     assert!(html.contains(">Class<"), "html was {html}");
-    assert!(html.contains(" - "), "html was {html}");
+    assert!(html.contains(" – "), "html was {html}");
     assert!(html.contains("No room"), "html was {html}");
 }
 
@@ -213,7 +301,7 @@ fn the_labels_and_copy_follow_the_locale() {
     });
 
     assert!(html.contains("lunes"), "html was {html}");
-    assert!(html.contains("domingo"), "html was {html}");
+    assert!(html.contains("viernes"), "html was {html}");
     assert!(html.contains("Sin clases"), "html was {html}");
     assert!(html.contains("Sin sala"), "html was {html}");
     assert!(!html.contains("Monday"), "html was {html}");

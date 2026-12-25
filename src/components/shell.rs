@@ -1,18 +1,20 @@
-use contracts::{RecoveryNoticeDto, SessionState, Source};
+use contracts::{RecoveryNoticeDto, SessionState, Source, TaskFilter};
 use dioxus::prelude::*;
 
-use crate::components::primitives::{
-    Alert, AlertVariant, Badge, BadgeVariant, Button, ButtonVariant, Progress, SkipLink,
-};
-use crate::components::sidebar::Sidebar;
+use crate::components::primitives::{Alert, AlertVariant, Button, ButtonVariant, SkipLink};
+use crate::components::sidebar::{NavCounts, Sidebar, is_active};
+use crate::components::top_bar::TopBar;
 use crate::domain::{SyncState, source_label};
+use crate::features::tasks::{TaskTab, filter_tasks};
 use crate::format::format_stamp;
+use crate::history::history_steps;
 use crate::i18n::{Language, resolve_language, t};
+use crate::icons;
 use crate::net::use_online;
 use crate::router::Route;
 use crate::shortcut::use_search_shortcut;
 use crate::state::{
-    SessionHandle, SyncController, use_due_notifications, use_session, use_sync_controller,
+    SessionHandle, SyncController, use_app, use_due_notifications, use_session, use_sync_controller,
 };
 
 /// The box of the search screen; the shortcut and the screen share it.
@@ -20,6 +22,7 @@ pub const SEARCH_INPUT: &str = "search-input";
 
 #[component]
 pub fn AppShell() -> Element {
+    let app = use_app();
     let current = use_route::<Route>();
     let mut collapsed = use_signal(|| false);
     let is_collapsed = collapsed();
@@ -50,85 +53,83 @@ pub fn AppShell() -> Element {
         }
     });
 
-    let running = view.state == SyncState::Running;
+    let counts = use_nav_counts();
     let language = resolve_language(&rust_i18n::locale());
-    let source = view.source.map(source_label);
     let last_update = view
         .last_run
         .as_ref()
         .and_then(|run| run.finished_at.as_deref())
-        .map(|stamp| update_time(stamp, chrono::Local::now(), language))
-        .map(|time| t("shell.lastUpdate").replace("%{time}", &time));
-    let sync_label = if running {
-        t("shell.syncing")
-    } else {
-        t("shell.sync")
-    };
+        .map(|stamp| update_time(stamp, chrono::Local::now(), language));
 
     rsx! {
-        div { class: "min-h-svh bg-background text-foreground",
+        div { class: "relative h-svh overflow-hidden bg-sidebar text-foreground",
             SkipLink {}
-            Sidebar {
+            TopBar {
                 collapsed: is_collapsed,
-                current,
-                on_toggle: move |_| collapsed.toggle(),
+                searching: is_active(&current, &Route::Search { q: None }),
+                on_toggle_rail: move |_| collapsed.toggle(),
+                steps: history_steps(),
+                on_toggle_theme: move |_| app.toggle_theme(),
+                on_back: move |_| navigator.go_back(),
+                on_forward: move |_| navigator.go_forward(),
             }
+            Sidebar { collapsed: is_collapsed, current, counts }
             div {
                 class: if is_collapsed {
-                    "ml-14 flex min-h-svh flex-col transition-[margin] duration-200"
+                    "absolute top-11 right-1.5 bottom-10 left-14 overflow-hidden rounded-2xl border border-border bg-background shadow-sheet"
                 } else {
-                    "ml-64 flex min-h-svh flex-col transition-[margin] duration-200"
+                    "absolute top-11 right-1.5 bottom-10 left-50 overflow-hidden rounded-2xl border border-border bg-background shadow-sheet"
                 },
-                header { class: "flex h-14 items-center gap-3 border-b border-border px-4",
-                    SyncBadge {
-                        state: view.state,
-                        progress: view.progress,
-                        session: session.clone(),
-                    }
-                    if running {
-                        div { class: "flex items-center gap-2",
-                            Progress { value: view.progress, class: "w-24" }
-                            if let Some(source) = source {
-                                span { class: "text-xs text-muted-foreground", "{source}" }
-                            }
-                        }
-                    }
-                    if let Some(text) = last_update {
-                        span { class: "text-xs text-muted-foreground", "{text}" }
-                    }
-                    div { class: "ml-auto flex items-center gap-2",
-                        if running {
-                            Button {
-                                variant: ButtonVariant::Outline,
-                                onclick: move |_| cancel.call(()),
-                                "{t(\"common.cancel\")}"
-                            }
-                        }
-                        Button {
-                            variant: ButtonVariant::Outline,
-                            disabled: running,
-                            onclick: move |_| start.call(()),
-                            "{sync_label}"
-                        }
-                    }
-                }
                 main {
                     id: "main-content",
                     tabindex: "-1",
                     aria_label: t("a11y.mainContent"),
-                    class: "flex-1 overflow-auto p-6 focus:outline-none",
-                    ConnectionBanner { online: online() }
-                    SyncErrorList { errors: view.errors.clone() }
-                    SessionBanner {
-                        state: session,
-                        connecting,
-                        on_connect: move |source| connect.call(source),
+                    class: "h-full overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] focus:outline-none",
+                    div { class: "mx-auto flex w-full max-w-250 flex-col gap-6 px-10 pt-9 pb-10",
+                        ConnectionBanner { online: online() }
+                        SyncErrorList { errors: view.errors.clone() }
+                        Outlet::<Route> {}
                     }
-                    Outlet::<Route> {}
+                }
+            }
+            div { class: "absolute right-3.5 bottom-2 flex items-center gap-2",
+                SessionChip {
+                    state: session,
+                    connecting,
+                    on_connect: move |source| connect.call(source),
+                }
+                SyncChip {
+                    state: view.state,
+                    progress: view.progress,
+                    source: view.source,
+                    last_update,
+                    on_sync: move |_| start.call(()),
+                    on_cancel: move |_| cancel.call(()),
                 }
             }
         }
     }
+}
+
+/// The figures of the rail, read again whenever the local data changes. A
+/// failed read leaves the rail without figures.
+fn use_nav_counts() -> NavCounts {
+    let app = use_app();
+    let data_version = app.data_version;
+    let counts = use_resource(move || {
+        let _ = data_version();
+        let api = app.api.clone();
+        async move {
+            let tasks = api.list_tasks(TaskFilter::All).await.unwrap_or_default();
+            let news = api.list_news().await.unwrap_or_default();
+            NavCounts {
+                tasks: filter_tasks(&tasks, TaskTab::ToSubmit).len(),
+                news: news.len(),
+            }
+        }
+    });
+
+    counts.cloned().unwrap_or_default()
 }
 
 /// Moves the focus to the content region after a screen change, so a keyboard
@@ -148,6 +149,10 @@ fn focus_screen(screen: &str) {
         .or_else(|| document.get_element_by_id("main-content"))
         .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok());
 
+    // The region outlives the screen, and so would its scroll position.
+    if let Some(region) = document.get_element_by_id("main-content") {
+        region.set_scroll_top(0);
+    }
     if let Some(target) = target {
         let _ = target.focus();
     }
@@ -171,46 +176,77 @@ pub fn update_time(
     }
 }
 
-/// Data from the last sync is not "up to date" while a source has no session:
-/// nothing can refresh it. A running or failed sync says more, so it wins.
-pub fn sync_status_key(state: SyncState, session: Option<&SessionState>) -> &'static str {
-    match (state, session) {
-        (SyncState::Running, _) => "shell.syncStatus.running",
-        (SyncState::Failed, _) => "shell.syncStatus.failed",
-        (_, Some(SessionState::Disconnected)) => "session.disconnectedTitle",
-        (_, Some(SessionState::Expired(_))) => "session.expiredTitle",
-        (_, Some(SessionState::Partial)) => "session.partialTitle",
-        (SyncState::Idle, _) => "shell.notSynced",
-        (SyncState::Ok, _) => "shell.syncStatus.ok",
-        (SyncState::Partial, _) => "shell.syncStatus.partial",
+/// What the sync chip says. A good run shows only its time: "up to date" would
+/// be wrong as soon as the session is lost.
+pub fn sync_label(state: SyncState, last_update: Option<String>) -> Option<String> {
+    let update = last_update.map(|time| t("shell.lastUpdate").replace("%{time}", &time));
+    match state {
+        SyncState::Running => Some(t("shell.syncStatus.running")),
+        SyncState::Failed => Some(t("shell.syncStatus.failed")),
+        SyncState::Partial => {
+            let partial = t("shell.syncStatus.partial");
+            Some(match update {
+                Some(update) => format!("{partial} · {update}"),
+                None => partial,
+            })
+        }
+        SyncState::Ok => update,
+        SyncState::Idle => Some(update.unwrap_or_else(|| t("shell.notSynced"))),
     }
 }
 
+const CHIP: &str = "flex h-6 items-center gap-1.5 rounded-lg bg-secondary px-2 font-mono text-xs font-normal whitespace-nowrap";
+const CHIP_BUTTON: &str = "flex h-6 cursor-pointer items-center gap-1.5 rounded-lg bg-secondary px-2 font-mono text-xs font-normal whitespace-nowrap transition-colors hover:bg-accent hover:duration-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none";
+
 #[component]
-pub fn SyncBadge(
+pub fn SyncChip(
     state: SyncState,
     progress: u8,
-    #[props(default)] session: Option<SessionState>,
+    #[props(default)] source: Option<Source>,
+    #[props(default)] last_update: Option<String>,
+    #[props(default)] on_sync: EventHandler<()>,
+    #[props(default)] on_cancel: EventHandler<()>,
 ) -> Element {
-    let label = t(sync_status_key(state, session.as_ref()));
-    let variant = if state == SyncState::Running {
-        BadgeVariant::Secondary
-    } else {
-        BadgeVariant::Outline
-    };
+    let label = sync_label(state, last_update);
+
+    if state == SyncState::Running {
+        return rsx! {
+            span { class: CHIP, role: "status",
+                {icons::loader("animate-spin text-muted-foreground")}
+                if let Some(label) = label {
+                    "{label} {progress}%"
+                }
+                if let Some(source) = source {
+                    " · {source_label(source)}"
+                }
+            }
+            button {
+                r#type: "button",
+                class: CHIP_BUTTON,
+                onclick: move |_| on_cancel.call(()),
+                "{t(\"common.cancel\")}"
+            }
+        };
+    }
 
     rsx! {
-        Badge { variant,
-            "{label}"
-            if state == SyncState::Running {
-                span { class: "text-muted-foreground", "{progress}%" }
+        button {
+            r#type: "button",
+            class: CHIP_BUTTON,
+            onclick: move |_| on_sync.call(()),
+            {icons::reload("text-muted-foreground")}
+            if let Some(label) = label {
+                span { class: "text-muted-foreground", "{label} ·" }
             }
+            "{t(\"shell.sync\")}"
         }
     }
 }
 
+/// A connected session needs no notice. Every other state says what is wrong
+/// and connects with one click; the tooltip carries the explanation.
 #[component]
-pub fn SessionBanner(
+pub fn SessionChip(
     state: Option<SessionState>,
     connecting: bool,
     on_connect: EventHandler<Option<Source>>,
@@ -221,40 +257,47 @@ pub fn SessionBanner(
 
     if connecting || matches!(&state, SessionState::Connecting(_)) {
         return rsx! {
-            Banner {
-                title: t("session.connectingTitle"),
-                body: t("session.connectingBody"),
+            span { class: CHIP, role: "status", title: t("session.connectingBody"),
+                {icons::loader("animate-spin text-muted-foreground")}
+                "{t(\"session.connectingTitle\")}"
             }
         };
     }
 
-    match state {
-        SessionState::Connected => rsx! {},
-        SessionState::Disconnected => rsx! {
-            Banner {
-                title: t("session.disconnectedTitle"),
-                body: t("session.disconnectedBody"),
-                action: t("session.connect"),
-                on_action: move |_| on_connect.call(None),
+    let (title, body, action, source) = match state {
+        SessionState::Connected | SessionState::Connecting(_) => return rsx! {},
+        SessionState::Disconnected => (
+            t("session.disconnectedTitle"),
+            t("session.disconnectedBody"),
+            t("session.connect"),
+            None,
+        ),
+        SessionState::Expired(source) => (
+            format!("{} · {}", t("session.expiredTitle"), source_label(source)),
+            t("session.expiredBody").replace("%{source}", source_label(source)),
+            t("session.reconnect"),
+            Some(source),
+        ),
+        SessionState::Partial => (
+            t("session.partialTitle"),
+            t("session.partialBody"),
+            t("session.reconnect"),
+            None,
+        ),
+    };
+
+    rsx! {
+        span { role: "status",
+            button {
+                r#type: "button",
+                class: CHIP_BUTTON,
+                title: body,
+                onclick: move |_| on_connect.call(source),
+                span { class: "size-2 rounded-full bg-warning-foreground", aria_hidden: "true" }
+                span { class: "text-muted-foreground", "{title} ·" }
+                "{action}"
             }
-        },
-        SessionState::Expired(source) => rsx! {
-            Banner {
-                title: t("session.expiredTitle"),
-                body: t("session.expiredBody").replace("%{source}", source_label(source)),
-                action: t("session.reconnect"),
-                on_action: move |_| on_connect.call(Some(source)),
-            }
-        },
-        SessionState::Partial => rsx! {
-            Banner {
-                title: t("session.partialTitle"),
-                body: t("session.partialBody"),
-                action: t("session.reconnect"),
-                on_action: move |_| on_connect.call(None),
-            }
-        },
-        SessionState::Connecting(_) => rsx! {},
+        }
     }
 }
 
@@ -267,7 +310,7 @@ pub fn ConnectionBanner(online: bool) -> Element {
     rsx! {
         div {
             role: "status",
-            class: "mb-6 flex flex-col gap-1 rounded-md border border-warning/40 bg-warning/5 p-3 text-sm text-warning-foreground",
+            class: "flex flex-col gap-1 rounded-lg bg-warning p-3 text-warning-foreground",
             span { class: "font-medium", "{t(\"net.offlineTitle\")}" }
             span { class: "text-xs", "{t(\"net.offlineBody\")}" }
         }
@@ -284,7 +327,7 @@ pub fn SyncErrorList(errors: Vec<String>) -> Element {
     }
 
     rsx! {
-        Alert { variant: AlertVariant::Destructive, class: "mb-6",
+        Alert { variant: AlertVariant::Destructive,
             span { class: "font-medium", "{t(\"shell.syncErrors\")}" }
             ul { class: "flex flex-col gap-1 text-xs",
                 for (index, error) in errors.iter().enumerate() {
@@ -304,40 +347,15 @@ pub fn RecoveryBanner(notice: RecoveryNoticeDto, on_dismiss: EventHandler<()>) -
     rsx! {
         div {
             role: "status",
-            class: "m-4 flex flex-wrap items-center gap-3 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm",
+            class: "m-4 flex flex-wrap items-center gap-3 rounded-lg bg-error p-3 text-error-foreground",
             div { class: "flex min-w-0 flex-1 flex-col gap-1",
                 span { class: "font-medium", "{title}" }
-                span { class: "text-xs text-muted-foreground", "{body}" }
+                span { class: "text-xs", "{body}" }
             }
             Button {
                 variant: ButtonVariant::Outline,
                 onclick: move |_| on_dismiss.call(()),
                 "{dismiss}"
-            }
-        }
-    }
-}
-
-#[component]
-fn Banner(
-    title: String,
-    body: String,
-    #[props(default)] action: Option<String>,
-    #[props(default)] on_action: EventHandler<MouseEvent>,
-) -> Element {
-    rsx! {
-        div {
-            role: "status",
-            class: "mb-6 flex flex-wrap items-center gap-3 rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm",
-            div { class: "flex min-w-0 flex-1 flex-col gap-1",
-                span { class: "font-medium", "{title}" }
-                span { class: "text-xs text-muted-foreground", "{body}" }
-            }
-            if let Some(action) = action {
-                Button {
-                    onclick: move |event| on_action.call(event),
-                    "{action}"
-                }
             }
         }
     }

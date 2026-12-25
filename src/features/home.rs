@@ -1,12 +1,16 @@
 use contracts::{AgendaDayDto, DashboardDto, ResourceDto, ScheduleEventDto, TaskDto};
 use dioxus::prelude::*;
 
-use crate::components::{EmptyNote, ErrorNote, Loading, RowLink, Screen};
+use crate::components::{
+    CARD_LIST, EmptyNote, ErrorNote, Loading, RowLink, RowText, Screen, Section,
+};
 use crate::course::course_name;
 use crate::format::{format_agenda_date, format_date_local, weekdays};
 use crate::i18n::{Language, resolve_language, t, tn};
+use crate::icons;
 use crate::router::Route;
 use crate::state::use_app;
+use crate::timetable::{merge_blocks, time_range};
 
 /// Rows of "To hand in" before the rest is left to the task list.
 const TO_SUBMIT_ROWS: usize = 8;
@@ -58,16 +62,17 @@ pub fn resource_route(resource: &ResourceDto) -> Option<Route> {
     course_route(resource.group_id.as_ref(), Some(&resource.id))
 }
 
-const LIST: &str =
-    "flex flex-col divide-y divide-border overflow-hidden rounded-lg border border-border";
-
+/// A task with its course below and its date on the right.
 #[component]
-fn TaskPlace(task: TaskDto, language: Language) -> Element {
+fn TaskRow(task: TaskDto, language: Language) -> Element {
     let course = course_name(&task.course_name);
 
     rsx! {
-        span { class: "text-xs text-muted-foreground", title: course.tooltip(),
-            "{course.short} · {format_date_local(task.due_at, language)}"
+        RowLink { route: task_route(&task), class: "min-h-14",
+            RowText { title: task.title, meta: course.short.clone(), meta_title: course.tooltip() }
+            span { class: "shrink-0 text-xs text-secondary-foreground",
+                "{format_date_local(task.due_at, language)}"
+            }
         }
     }
 }
@@ -77,14 +82,9 @@ fn TaskList(tasks: Vec<TaskDto>) -> Element {
     let language = active_language();
 
     rsx! {
-        ul { class: LIST,
+        ul { class: CARD_LIST,
             for task in tasks {
-                li { key: "{task.id}",
-                    RowLink { route: task_route(&task), class: "flex flex-col gap-1 p-3",
-                        span { class: "font-medium", "{task.title}" }
-                        TaskPlace { task, language }
-                    }
-                }
+                li { key: "{task.id}", TaskRow { task, language } }
             }
         }
     }
@@ -121,25 +121,24 @@ fn OverdueList(tasks: Vec<TaskDto>) -> Element {
         .map(|(id, tasks)| (id, course_name(&tasks[0].course_name), tasks));
 
     rsx! {
-        div { class: LIST,
+        div { class: CARD_LIST,
             for (id, course, tasks) in groups {
-                details { key: "{id}",
+                details { key: "{id}", class: "group",
                     summary {
-                        class: "cursor-pointer p-3 text-sm transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset",
+                        class: "-mx-6 flex min-h-11 cursor-pointer list-none items-center gap-3.5 px-6 py-2 transition-colors hover:bg-accent hover:duration-0 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset [&::-webkit-details-marker]:hidden",
                         title: course.tooltip(),
-                        span { class: "font-medium", "{course.short}" }
-                        span { class: "ml-2 text-xs text-muted-foreground",
+                        span { class: "min-w-0 flex-1 truncate", "{course.short}" }
+                        span { class: "text-xs text-secondary-foreground",
                             "{tn(\"home.overdueCount\", tasks.len() as i64)}"
                         }
+                        {icons::chevron_down("text-muted-foreground group-open:rotate-180")}
                     }
-                    ul { class: "flex flex-col divide-y divide-border border-t border-border",
+                    ul { class: "flex flex-col divide-y divide-border border-t border-border pl-4",
                         for task in tasks {
                             li { key: "{task.id}",
-                                RowLink {
-                                    route: task_route(&task),
-                                    class: "flex flex-wrap items-baseline justify-between gap-2 p-3 pl-7 text-sm",
-                                    span { "{task.title}" }
-                                    span { class: "text-xs text-muted-foreground",
+                                RowLink { route: task_route(&task), class: "-ml-10 min-h-11 pl-10",
+                                    RowText { title: task.title }
+                                    span { class: "shrink-0 text-xs text-secondary-foreground",
                                         "{format_date_local(task.due_at, language)}"
                                     }
                                 }
@@ -156,7 +155,7 @@ fn OverdueList(tasks: Vec<TaskDto>) -> Element {
 fn ToSubmitList(tasks: Vec<TaskDto>) -> Element {
     if tasks.is_empty() {
         return rsx! {
-            p { class: "text-sm text-muted-foreground", "{t(\"home.nothingToSubmit\")}" }
+            EmptyNote { "{t(\"home.nothingToSubmit\")}" }
         };
     }
 
@@ -174,11 +173,11 @@ fn ToSubmitList(tasks: Vec<TaskDto>) -> Element {
 #[component]
 fn ResourceList(resources: Vec<ResourceDto>) -> Element {
     rsx! {
-        ul { class: LIST,
+        ul { class: CARD_LIST,
             for resource in resources {
                 li { key: "{resource.id}",
-                    RowLink { route: resource_route(&resource), class: "block p-3 text-sm",
-                        "{resource.title}"
+                    RowLink { route: resource_route(&resource), class: "min-h-11",
+                        RowText { title: resource.title }
                     }
                 }
             }
@@ -186,76 +185,37 @@ fn ResourceList(resources: Vec<ResourceDto>) -> Element {
     }
 }
 
-fn agenda_label(index: usize, weekday: i64, date: &str, language: Language) -> String {
-    let date = format_agenda_date(date, language);
-
-    match index {
-        0 => format!("{} · {date}", t("home.today")),
-        1 => format!("{} · {date}", t("home.tomorrow")),
-        _ => {
-            let names = weekdays(language);
-            let name = &names[(weekday.clamp(1, 7) - 1) as usize];
-            format!("{name} · {date}")
-        }
-    }
+/// `Thursday · Nov 26`.
+fn day_label(day: &AgendaDayDto, language: Language) -> String {
+    let names = weekdays(language);
+    let name = &names[(day.weekday.clamp(1, 7) - 1) as usize];
+    format!("{name} · {}", format_agenda_date(&day.date, language))
 }
 
+/// The classes of the day. The rest of the week lives in Schedule.
 #[component]
-fn AgendaList(days: Vec<AgendaDayDto>) -> Element {
-    let language = active_language();
+fn TodayClasses(classes: Vec<ScheduleEventDto>) -> Element {
+    if classes.is_empty() {
+        return rsx! {
+            EmptyNote { "{t(\"schedule.noClasses\")}" }
+        };
+    }
+
+    let rows = merge_blocks(classes)
+        .into_iter()
+        .map(|class| (course_name(&class.title), class));
 
     rsx! {
-        div { class: "flex flex-col gap-4",
-            for (index, day) in days.into_iter().enumerate() {
-                if !day.classes.is_empty() || !day.tasks.is_empty() {
-                    {
-                        let AgendaDayDto {
-                            date,
-                            weekday,
-                            classes,
-                            tasks,
-                        } = day;
-                        rsx! {
-                            div { key: "{date}", class: "flex flex-col gap-1",
-                                h4 { class: "text-xs font-semibold tracking-wide text-muted-foreground uppercase",
-                                    "{agenda_label(index, weekday, &date, language)}"
-                                }
-                                ul { class: LIST,
-                                    for class in classes {
-                                        li { key: "{class.id}",
-                                            RowLink {
-                                                route: class_route(&class),
-                                                class: "flex flex-wrap items-center gap-2 p-2 text-sm",
-                                                span { class: "text-muted-foreground",
-                                                    "{class.start.as_deref().unwrap_or_default()} - {class.end.as_deref().unwrap_or_default()}"
-                                                }
-                                                span {
-                                                    class: "font-medium",
-                                                    title: course_name(&class.title).tooltip(),
-                                                    "{course_name(&class.title).short}"
-                                                }
-                                                if let Some(room) = class.room {
-                                                    span { class: "text-xs text-muted-foreground", "{room}" }
-                                                }
-                                            }
-                                        }
-                                    }
-                                    for task in tasks {
-                                        li { key: "{task.id}",
-                                            RowLink {
-                                                route: task_route(&task),
-                                                class: "flex flex-col gap-0.5 p-2 text-sm",
-                                                span { class: "font-medium", "{task.title}" }
-                                                span {
-                                                    class: "text-xs text-muted-foreground",
-                                                    title: course_name(&task.course_name).tooltip(),
-                                                    "{course_name(&task.course_name).short}"
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+        ul { class: CARD_LIST,
+            for (course, class) in rows {
+                li { key: "{class.id}",
+                    RowLink { route: class_route(&class), class: "min-h-11",
+                        span { class: "w-28 shrink-0 text-secondary-foreground",
+                            "{time_range(&class)}"
+                        }
+                        span { class: "min-w-0 flex-1 truncate", title: course.tooltip(), "{course.short}" }
+                        if let Some(room) = class.room {
+                            span { class: "shrink-0 text-xs text-secondary-foreground", "{room}" }
                         }
                     }
                 }
@@ -272,32 +232,28 @@ pub fn HomeSections(dashboard: DashboardDto) -> Element {
         };
     }
 
-    let has_overdue = !dashboard.overdue.is_empty();
-    let has_resources = !dashboard.new_resources.is_empty();
+    let language = active_language();
     let has_agenda = agenda_has_items(&dashboard);
-    let agenda = dashboard.agenda;
+    let today = dashboard.agenda.into_iter().next().filter(|_| has_agenda);
+    let count = |items: &[TaskDto]| (!items.is_empty()).then(|| items.len().to_string());
 
     rsx! {
-        div { class: "flex flex-col gap-8",
-            section { class: "flex flex-col gap-2",
-                h3 { class: "text-sm font-semibold", "{t(\"home.toSubmit\")}" }
+        div { class: "flex flex-col gap-7",
+            Section { title: t("home.toSubmit"), note: count(&dashboard.to_submit),
                 ToSubmitList { tasks: dashboard.to_submit }
             }
-            if has_overdue {
-                section { class: "flex flex-col gap-2",
-                    h3 { class: "text-sm font-semibold", "{t(\"home.overdue\")}" }
+            if let Some(day) = today {
+                Section { title: t("home.today"), note: day_label(&day, language),
+                    TodayClasses { classes: day.classes }
+                }
+            }
+            if !dashboard.overdue.is_empty() {
+                Section { title: t("home.overdue"), note: count(&dashboard.overdue),
                     OverdueList { tasks: dashboard.overdue }
                 }
             }
-            if has_agenda {
-                section { class: "flex flex-col gap-2",
-                    h3 { class: "text-sm font-semibold", "{t(\"home.agenda\")}" }
-                    AgendaList { days: agenda }
-                }
-            }
-            if has_resources {
-                section { class: "flex flex-col gap-2",
-                    h3 { class: "text-sm font-semibold", "{t(\"home.newResources\")}" }
+            if !dashboard.new_resources.is_empty() {
+                Section { title: t("home.newResources"),
                     ResourceList { resources: dashboard.new_resources }
                 }
             }
@@ -312,12 +268,12 @@ pub fn HomeView(dashboard: DashboardDto) -> Element {
     let empty = is_empty(&dashboard);
 
     rsx! {
-        div { class: "flex flex-col gap-8",
+        div { class: "flex flex-col gap-7",
             HomeSections { dashboard }
             if !empty {
                 Link {
                     to: Route::Tasks {},
-                    class: "text-sm text-primary underline-offset-4 hover:underline",
+                    class: "self-start text-link underline-offset-4 hover:underline",
                     "{t(\"home.allTasks\")}"
                 }
             }

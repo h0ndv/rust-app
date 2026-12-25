@@ -17,8 +17,6 @@ _version: 2
   en: 'Open'
 'common.openCourse':
   en: 'Open course'
-'common.save':
-  en: 'Save'
 'common.retry':
   en: 'Retry'
 'common.continue':
@@ -55,16 +53,10 @@ _version: 2
   en: 'Tasks and resources the sources no longer publish.'
 'archive.empty':
   en: 'Nothing archived yet.'
-'archive.name':
-  en: 'Name'
-'archive.course':
-  en: 'Course'
-'archive.kind':
-  en: 'Type'
 'archive.archivedAt':
-  en: 'Archived'
+  en: 'Archived %{date}'
 'archive.kinds.task':
-  en: 'Task'
+  en: 'Activity'
 'archive.kinds.resource':
   en: 'Resource'
 'shell.navigation':
@@ -73,16 +65,18 @@ _version: 2
   en: 'Expand sidebar'
 'shell.collapse':
   en: 'Collapse sidebar'
-'shell.account':
-  en: 'Account'
+'shell.back':
+  en: 'Back'
+'shell.forward':
+  en: 'Forward'
+'shell.toggleTheme':
+  en: 'Switch between light and dark'
 'shell.sync':
   en: 'Sync'
-'shell.syncing':
-  en: 'Syncing'
 'shell.notSynced':
   en: 'Not synced yet'
 'shell.lastUpdate':
-  en: 'Last update: %{time}'
+  en: 'Updated %{time}'
 'shell.syncStatus.ok':
   en: 'Up to date'
 'shell.syncStatus.partial':
@@ -168,7 +162,7 @@ _version: 2
 'home.title':
   en: 'Home'
 'home.subtitle':
-  en: 'What you have pending and what is coming.'
+  en: 'What you have to hand in and what is coming.'
 'home.empty':
   en: 'No data yet. Sync to bring your courses and tasks.'
 'home.toSubmit':
@@ -181,12 +175,8 @@ _version: 2
   en: '%{count} more in Tasks'
 'home.moreToSubmit.other':
   en: '%{count} more in Tasks'
-'home.agenda':
-  en: 'Week ahead'
 'home.today':
   en: 'Today'
-'home.tomorrow':
-  en: 'Tomorrow'
 'home.overdue':
   en: 'Overdue'
 'home.overdueCount':
@@ -202,11 +192,9 @@ _version: 2
 'courses.title':
   en: 'Courses'
 'courses.subtitle':
-  en: 'Every section, with or without a virtual classroom.'
+  en: 'What each one has left and when it is due.'
 'courses.empty':
   en: 'No courses synced yet.'
-'courses.section':
-  en: 'Section'
 'courses.pending':
   en: '%{count} to hand in'
 'courses.pending.one':
@@ -214,29 +202,17 @@ _version: 2
 'courses.pending.other':
   en: '%{count} to hand in'
 'courses.nextDue':
-  en: 'Next due %{date}'
-'courses.viewDetail':
-  en: 'View details'
+  en: 'Next %{date}'
 'courseDetail.fallback':
   en: 'Course'
-'courseDetail.back':
-  en: 'Back'
-'courseDetail.sections':
-  en: 'Sections'
-'courseDetail.noSection':
-  en: 'No section'
 'courseDetail.tasks':
   en: 'Tasks'
 'courseDetail.noTasks':
   en: 'No tasks recorded.'
-'courseDetail.otherTasks':
-  en: 'Other tasks'
 'courseDetail.resources':
   en: 'Resources'
 'courseDetail.noResources':
   en: 'No resources.'
-'courseDetail.preview':
-  en: 'Preview'
 'courseDetail.grades':
   en: 'Grades'
 'courseDetail.noGrades':
@@ -251,16 +227,8 @@ _version: 2
   en: 'Score'
 'courseDetail.components.grade':
   en: 'Grade'
-'courseDetail.components.percentage':
-  en: 'Percentage'
-'courseDetail.components.stage':
-  en: 'Stage'
 'courseDetail.components.mustPass':
   en: 'Must pass'
-'courseDetail.components.stageFinal':
-  en: 'Final'
-'courseDetail.components.stageMidterm':
-  en: 'Mid-term'
 'courseDetail.components.empty':
   en: 'Banner has not published grade components for this course.'
 'courseDetail.schedule':
@@ -301,10 +269,6 @@ _version: 2
   en: 'Assignment'
 'taskDetail.noDetail':
   en: 'No detail for this activity.'
-'taskDetail.viewDetail':
-  en: 'View detail'
-'taskDetail.back':
-  en: 'Back'
 'taskDetail.openInMoodle':
   en: 'Open in Moodle'
 'taskDetail.description':
@@ -455,20 +419,14 @@ _version: 2
   en: 'Moodle total'
 'grades.notPublishedYet':
   en: 'Not published yet.'
-'grades.course':
-  en: 'Course'
-'grades.grade':
-  en: 'Grade'
 'grades.finalGrade':
   en: 'Final grade'
-'grades.total':
-  en: 'Total'
 'grades.termGpa':
   en: 'Term GPA: %{value}'
 'schedule.title':
   en: 'Schedule'
 'schedule.subtitle':
-  en: 'The week as Ellucian delivers it.'
+  en: 'Your classes of the week.'
 'schedule.empty':
   en: 'No schedule synced yet.'
 'schedule.noClasses':
@@ -514,7 +472,7 @@ _version: 2
 'search.filter.all':
   en: 'All'
 'search.filter.tasks':
-  en: 'Tasks'
+  en: 'Activities'
 'search.filter.resources':
   en: 'Resources'
 'search.filter.announcements':
@@ -528,11 +486,11 @@ _version: 2
 'settings.language':
   en: 'Language'
 'settings.syncInterval':
-  en: 'Sync interval (minutes)'
+  en: 'Sync automatically'
 'settings.archiveRetention':
-  en: 'Keep archived items (days)'
+  en: 'Keep archived items'
 'settings.archiveRetentionHint':
-  en: '0 keeps them forever, downloaded copies included.'
+  en: 'After that they are deleted, downloaded copies included.'
 'settings.downloadsDir':
   en: 'Downloads folder'
 'settings.openDownloadsFolder':
@@ -549,10 +507,6 @@ _version: 2
   en: 'Notify me about due dates'
 'settings.notificationsDenied':
   en: 'Notifications are blocked by the system.'
-'settings.save':
-  en: 'Save'
-'settings.saved':
-  en: 'Settings saved.'
 'settings.saveFailed':
   en: 'Could not save settings.'
 'settings.exportTitle':
@@ -562,7 +516,7 @@ _version: 2
 'settings.exportButton':
   en: 'Export data'
 'settings.exported':
-  en: 'Export saved to %{path}'
+  en: 'Export saved'
 'settings.exportFailed':
   en: 'Could not export the data.'
 'settings.calendarTitle':
@@ -572,13 +526,9 @@ _version: 2
 'settings.calendarButton':
   en: 'Export calendar'
 'settings.calendarExported':
-  en: 'Calendar saved to %{path}'
+  en: 'Calendar saved'
 'settings.calendarFailed':
   en: 'Could not write the calendar.'
-'settings.sourcesTitle':
-  en: 'Source health'
-'settings.sourcesBody':
-  en: 'Checked at the start of every sync.'
 'settings.sourcesEmpty':
   en: 'Run a sync to check the three sources.'
 'settings.sourceOk':
@@ -606,29 +556,21 @@ _version: 2
 'settings.resetButton':
   en: 'Start over'
 'settings.resetConfirm':
-  en: 'The local data and the session will be deleted. Continue?'
+  en: 'Yes, start over'
 'settings.resetFailed':
   en: 'The reset failed.'
 'settings.clearTitle':
   en: 'Local data'
 'settings.clearBody':
   en: 'Deletes courses, tasks, resources and grades from this computer. The session profile is not touched.'
-'settings.clearButton':
-  en: 'Delete data'
-'settings.clearConfirm':
-  en: 'Local data will be deleted. Continue?'
 'settings.cleared':
-  en: '%{count} rows deleted.'
+  en: '%{count} records deleted.'
 'settings.cleared.one':
-  en: '%{count} row deleted.'
+  en: '%{count} record deleted.'
 'settings.cleared.other':
-  en: '%{count} rows deleted.'
+  en: '%{count} records deleted.'
 'settings.clearFailed':
   en: 'Could not delete local data.'
-'settings.clearDownloadsButton':
-  en: 'Clear downloaded files'
-'settings.clearDownloadsConfirm':
-  en: 'Downloaded files will be deleted from disk. The local catalogue stays. Continue?'
 'settings.downloadsCleared.one':
   en: '%{count} file deleted.'
 'settings.downloadsCleared.other':
@@ -731,3 +673,89 @@ _version: 2
   en: 'The submission was sent but Moodle did not confirm it. Check the assignment.'
 'errors.submission.unknown':
   en: 'The submission could not be completed.'
+'resources.count.one':
+  en: '%{count} file'
+'resources.count.other':
+  en: '%{count} files'
+'taskDetail.breadcrumb':
+  en: 'You are in'
+'taskDetail.reviewHint':
+  en: 'You can review everything before sending it.'
+'settings.general':
+  en: 'General'
+'settings.notificationsHint':
+  en: 'After each sync, how many tasks are overdue or due soon.'
+'settings.filesTitle':
+  en: 'Files and exports'
+'settings.change':
+  en: 'Change'
+'settings.changeDownloadsFolder':
+  en: 'Change downloads folder'
+'settings.days.one':
+  en: '%{count} day'
+'settings.days.other':
+  en: '%{count} days'
+'settings.forever':
+  en: 'Forever'
+'settings.syncTitle':
+  en: 'Sync'
+'settings.syncIntervalHint':
+  en: 'While the app is open and there is a session.'
+'settings.everyMinutes.one':
+  en: 'Every minute'
+'settings.everyMinutes.other':
+  en: 'Every %{count} minutes'
+'settings.everyHours.one':
+  en: 'Every hour'
+'settings.everyHours.other':
+  en: 'Every %{count} hours'
+'settings.deleteTitle':
+  en: 'Delete'
+'settings.delete':
+  en: 'Delete'
+'settings.deleteConfirm':
+  en: 'Yes, delete'
+'settings.clearDownloadsTitle':
+  en: 'Downloaded files'
+'settings.clearDownloadsBody':
+  en: 'Deletes the copies on this computer. The list of resources stays.'
+'courseDetail.parts':
+  en: 'Parts of the course'
+'courseDetail.contents':
+  en: 'Contents'
+'courseDetail.noContents':
+  en: 'No contents in the virtual classroom.'
+'courseDetail.otherContents':
+  en: 'Other contents'
+'courseDetail.downloadAll':
+  en: 'Download all'
+'activityTypes.url':
+  en: 'Link'
+'activityTypes.page':
+  en: 'Page'
+'grades.finalPending':
+  en: 'Final grade not published'
+'news.markAll':
+  en: 'Mark all as read'
+'news.markAllConfirm':
+  en: 'Yes, mark all'
+'news.emptyFilter':
+  en: 'No news of this kind.'
+'activityTypes.folder':
+  en: 'Folder'
+'activityTypes.feedback':
+  en: 'Survey'
+'grades.points':
+  en: '%{points} points'
+'grades.finalsPending':
+  en: 'Final grades not published yet'
+'sources.moodle':
+  en: 'Tasks, contents, resources and announcements'
+'sources.ellucian':
+  en: 'Courses and schedule'
+'sources.banner':
+  en: 'Official grades'
+'taskDetail.addSubmission':
+  en: 'Add submission'
+'taskDetail.statementNeeded':
+  en: 'Accept the statement to continue.'

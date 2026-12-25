@@ -6,17 +6,23 @@ use contracts::{
 use dioxus::prelude::*;
 
 use crate::api::Api;
+use crate::components::row_link::has_router;
+use crate::components::screen::CRUMB;
 use crate::components::{
-    Alert, AlertVariant, Badge, BadgeVariant, Button, ButtonSize, ButtonVariant, Checkbox,
-    EmptyNote, ErrorNote, Loading, Screen, Spinner, TextArea, Toast, ToastKind, ToastSink,
+    Alert, AlertVariant, Badge, BadgeVariant, Button, ButtonSize, ButtonVariant, CARD_LIST,
+    Checkbox, EmptyNote, ErrorNote, Loading, PageHeader, Screen, Section, Spinner, TextArea, Toast,
+    ToastKind, ToastSink,
 };
 use crate::course::course_name;
 use crate::domain::{TASK_STATUS_KEY, TaskStatus, task_status};
 use crate::error::{ErrorKind, UiError};
+use crate::features::courses::course_route;
 use crate::features::settings::confirm_clear;
 use crate::format::{format_date_local, format_grade, format_size, format_stamp};
 use crate::i18n::{Language, resolve_language, t, tn};
+use crate::icons;
 use crate::open::open_in_app;
+use crate::router::Route;
 use crate::state::{sleep_ms, spawn_future, use_app};
 
 fn active_language() -> Language {
@@ -27,7 +33,7 @@ fn active_language() -> Language {
 /// feedback and the comments. `prose` needs the typography plugin this bundle
 /// does not ship, and the base reset strips paragraph margins and list
 /// markers, so every rich-text container restores readable defaults here.
-const RICH_TEXT: &str = "max-w-none text-sm [&_p]:my-2 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0 [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_h1]:mb-2 [&_h1]:text-base [&_h1]:font-semibold [&_h2]:mb-2 [&_h2]:text-sm [&_h2]:font-semibold [&_h3]:mb-1 [&_h3]:text-sm [&_h3]:font-semibold [&_a]:text-primary [&_a]:underline [&_blockquote]:my-2 [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_table]:my-2 [&_table]:w-full [&_td]:border [&_td]:border-border [&_td]:p-1 [&_th]:border [&_th]:border-border [&_th]:p-1 [&_pre]:my-2 [&_pre]:overflow-auto [&_pre]:rounded [&_pre]:bg-muted [&_pre]:p-2 [&_code]:text-xs";
+const RICH_TEXT: &str = "text-sm/[22px] text-secondary-foreground [&_p]:my-2 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0 [&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-5 [&_h1]:mb-2 [&_h1]:text-base [&_h1]:font-semibold [&_h2]:mb-2 [&_h2]:text-sm [&_h2]:font-semibold [&_h3]:mb-1 [&_h3]:text-sm [&_h3]:font-semibold [&_a]:text-link [&_a]:underline [&_blockquote]:my-2 [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-3 [&_table]:my-2 [&_table]:w-full [&_td]:border [&_td]:border-border [&_td]:p-1 [&_th]:border [&_th]:border-border [&_th]:p-1 [&_pre]:my-2 [&_pre]:overflow-auto [&_pre]:rounded [&_pre]:bg-muted [&_pre]:p-2 [&_code]:text-xs";
 
 /// The screen states of the detail. `Read` is the synced body; the other four
 /// belong to the editor the screen drives through [`EditorState`].
@@ -408,7 +414,7 @@ fn FileLine(
     let label = format!("{}: {name}", t("taskDetail.openInMoodle"));
 
     rsx! {
-        li { class: "flex flex-wrap items-center gap-3 p-3 text-sm",
+        li { class: "flex min-h-11 items-center gap-3.5 py-2",
             span { class: "min-w-0 flex-1 truncate", "{name}" }
             if !size_label.is_empty() {
                 span { class: "text-xs text-muted-foreground", "{size_label}" }
@@ -416,11 +422,24 @@ fn FileLine(
             if let Some(url) = url {
                 Button {
                     size: ButtonSize::Sm,
-                    variant: ButtonVariant::Ghost,
-                    class: "text-primary",
+                    variant: ButtonVariant::Quiet,
                     aria_label: label,
                     onclick: move |_| on_open.call(url.clone()),
                     "{t(\"common.open\")}"
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn DateRows(rows: Vec<(String, String)>) -> Element {
+    rsx! {
+        dl { class: "flex flex-col divide-y divide-border",
+            for (label, value) in rows {
+                div { key: "{label}", class: "flex min-h-11 items-center justify-between gap-4 py-2",
+                    dt { "{label}" }
+                    dd { class: "text-secondary-foreground", "{value}" }
                 }
             }
         }
@@ -442,7 +461,7 @@ fn DraftFileLine(
     let removed = name.clone();
 
     rsx! {
-        li { class: "flex flex-wrap items-center gap-3 p-3 text-sm",
+        li { class: "flex min-h-11 items-center gap-3.5 py-2",
             span { class: "min-w-0 flex-1 truncate", "{name}" }
             if !size_label.is_empty() {
                 span { class: "text-xs text-muted-foreground", "{size_label}" }
@@ -451,13 +470,24 @@ fn DraftFileLine(
                 Button {
                     size: ButtonSize::Sm,
                     variant: ButtonVariant::Ghost,
-                    class: "text-destructive-foreground",
+                    class: "text-error-foreground",
                     disabled: busy,
                     aria_label: label,
                     onclick: move |_| on_delete.call(removed.clone()),
                     "{t(\"taskDetail.removeFile\")}"
                 }
             }
+        }
+    }
+}
+
+/// One part of what is about to be handed in.
+#[component]
+fn ReviewBlock(label: String, children: Element) -> Element {
+    rsx! {
+        div { class: "flex flex-col gap-1 py-3",
+            h4 { class: "text-xs text-muted-foreground", "{label}" }
+            {children}
         }
     }
 }
@@ -469,7 +499,7 @@ fn CommentEntry(content: String, time: Option<String>, language: Language) -> El
     let stamp = time.map(|time| format_stamp(&time, language));
 
     rsx! {
-        li { class: "flex flex-col gap-1 p-3 text-sm",
+        li { class: "flex flex-col gap-1 py-3",
             if let Some(stamp) = stamp {
                 span { class: "text-xs text-muted-foreground", "{stamp}" }
             }
@@ -547,6 +577,7 @@ pub fn TaskDetailView(
         grading,
         form: _,
         warnings,
+        url,
     } = detail;
 
     let SubmissionDto {
@@ -565,71 +596,98 @@ pub fn TaskDetailView(
     } else {
         &course.group_name
     });
+    let course_line = [
+        Some(name.full.as_str()),
+        course.section.as_deref(),
+        course.shortname.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|part| !part.is_empty())
+    .collect::<Vec<_>>()
+    .join(" · ");
+    let course_link =
+        (!course.group_id.is_empty() && has_router()).then(|| course_route(&course.group_id));
     let edit_label = if submitted {
         t("taskDetail.updateSubmission")
-    } else {
+    } else if matches!(state, SubmissionState::Draft | SubmissionState::Reopened) {
         t("taskDetail.editSubmission")
+    } else {
+        t("taskDetail.addSubmission")
     };
     let due_label = match due_at {
         Some(due_at) => format_date_local(Some(due_at), language),
         None => t("taskDetail.noDueDate"),
     };
+    let dates = [
+        (t("taskDetail.dueAt"), Some(due_label)),
+        (
+            t("taskDetail.openAt"),
+            open_at.map(|at| format_date_local(Some(at), language)),
+        ),
+        (
+            t("taskDetail.cutoffAt"),
+            cutoff_at.map(|at| format_date_local(Some(at), language)),
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(label, value)| Some((label, value?)))
+    .collect::<Vec<_>>();
     let status_badge = task_status(status.as_deref())
         .map(|status| (t(TASK_STATUS_KEY[status as usize]), status_variant(status)));
     let grade = grading.as_ref().and_then(|grading| grading.grade).or(grade);
 
     // The review stays disabled until a required statement is accepted, and
     // the upload controls wait for the in-flight command to finish.
-    let submit_blocked = busy
-        || form
-            .as_ref()
-            .is_some_and(|form| form.requires_statement && !statement);
+    let needs_statement = form
+        .as_ref()
+        .is_some_and(|form| form.requires_statement && !statement);
+    let submit_blocked = busy || needs_statement;
+    // An assignment asks for files, for a text or for both.
+    let asks_files = !draft_files.is_empty() || form.as_ref().is_none_or(|form| form.has_files);
+    let asks_text =
+        !text.trim().is_empty() || form.as_ref().is_none_or(|form| form.has_online_text);
     // The result's retry posts the comment as it is at render time; cloning
     // keeps the read-only box's own binding free.
     let retry_comment = comment.clone();
 
     rsx! {
-        div { class: "flex flex-col gap-6",
-            header { class: "flex flex-col gap-2",
-                div { class: "flex flex-wrap items-center gap-2 text-xs text-muted-foreground",
-                    span { title: name.tooltip(), "{name.short}" }
-                    if let Some(section) = course.section.as_deref() {
-                        Badge { variant: BadgeVariant::Secondary, "{section}" }
-                    }
-                    if let Some(shortname) = course.shortname.as_deref() {
-                        span { "{shortname}" }
-                    }
-                }
-                div { class: "flex flex-wrap items-center gap-2",
-                    Button {
-                        size: ButtonSize::Sm,
-                        variant: ButtonVariant::Ghost,
-                        onclick: move |_| on_back.call(()),
-                        "{t(\"taskDetail.back\")}"
-                    }
-                    h3 { class: "text-lg font-semibold", "{title}" }
-                    if let Some((label, variant)) = status_badge {
-                        Badge { variant, "{label}" }
-                    }
-                }
-                dl { class: "flex flex-wrap gap-x-6 gap-y-1 text-sm",
-                    if let Some(open_at) = open_at {
-                        div { class: "flex gap-2",
-                            dt { class: "text-muted-foreground", "{t(\"taskDetail.openAt\")}" }
-                            dd { class: "tabular-nums", "{format_date_local(Some(open_at), language)}" }
+        div { class: "flex flex-col gap-7",
+            PageHeader {
+                title,
+                crumbs: rsx! {
+                    nav { class: "flex items-center gap-1.5 text-xs text-muted-foreground",
+                        aria_label: t("taskDetail.breadcrumb"),
+                        button {
+                            r#type: "button",
+                            class: CRUMB,
+                            onclick: move |_| on_back.call(()),
+                            "{t(\"nav.tasks\")}"
+                        }
+                        span { aria_hidden: "true", "›" }
+                        if let Some(route) = course_link {
+                            Link { to: route, class: CRUMB, title: name.tooltip(), "{name.short}" }
+                        } else {
+                            span { title: name.tooltip(), "{name.short}" }
                         }
                     }
-                    div { class: "flex gap-2",
-                        dt { class: "text-muted-foreground", "{t(\"taskDetail.dueAt\")}" }
-                        dd { class: "tabular-nums", "{due_label}" }
-                    }
-                    if let Some(cutoff_at) = cutoff_at {
-                        div { class: "flex gap-2",
-                            dt { class: "text-muted-foreground", "{t(\"taskDetail.cutoffAt\")}" }
-                            dd { class: "tabular-nums", "{format_date_local(Some(cutoff_at), language)}" }
+                },
+                meta: rsx! {
+                    div { class: "flex flex-wrap items-center gap-2.5 text-secondary-foreground",
+                        if let Some((label, variant)) = status_badge {
+                            Badge { variant, "{label}" }
+                        }
+                        span { "{course_line}" }
+                        if let Some(url) = url {
+                            button {
+                                r#type: "button",
+                                class: "cursor-pointer rounded-sm text-link underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                                onclick: move |_| on_open.call(url.clone()),
+                                "{t(\"taskDetail.openInMoodle\")}"
+                            }
                         }
                     }
-                }
+                },
             }
 
             if state == SubmissionState::Closed {
@@ -644,104 +702,113 @@ pub fn TaskDetailView(
 
             // Before the description, which can be several screens long: the state
             // and the button to hand in are why the page was opened.
-            section { class: "flex flex-col gap-3",
-                h4 { class: "text-sm font-semibold", "{t(\"taskDetail.submission\")}" }
+            Section { title: t("taskDetail.submission"),
+                if group_submission && mode == DetailMode::Read {
+                    Alert { variant: AlertVariant::Warning, "{t(\"taskDetail.groupBlocked\")}" }
+                }
+                // Reading, the dates close the card below instead.
+                if mode != DetailMode::Read {
+                    div { class: CARD_LIST, DateRows { rows: dates.clone() } }
+                }
                 match mode {
                     DetailMode::Read => rsx! {
-                        div { class: "flex flex-col gap-3",
-                            div { class: "flex flex-wrap items-center gap-2",
-                                if let Some(key) = state_key(state) {
-                                    Badge { variant: state_variant(state), "{t(key)}" }
+                        div { class: CARD_LIST,
+                            if state_key(state).is_some() || editable {
+                                div { class: "flex min-h-14 flex-wrap items-center gap-3.5 py-2",
+                                    div { class: "flex min-w-0 flex-1 flex-col items-start gap-0.5",
+                                        if let Some(key) = state_key(state) {
+                                            Badge { variant: state_variant(state), "{t(key)}" }
+                                        }
+                                        if editable {
+                                            span { class: "text-xs text-muted-foreground",
+                                                "{t(\"taskDetail.reviewHint\")}"
+                                            }
+                                        }
+                                    }
+                                    if editable {
+                                        Button {
+                                            disabled: busy,
+                                            onclick: move |_| on_begin.call(()),
+                                            {icons::upload("")}
+                                            "{edit_label}"
+                                        }
+                                    }
                                 }
                             }
-                            if group_submission {
-                                Alert { variant: AlertVariant::Warning, "{t(\"taskDetail.groupBlocked\")}" }
-                            }
                             if !files.is_empty() {
-                                div { class: "flex flex-col gap-1",
-                                    h5 { class: "text-xs font-medium text-muted-foreground uppercase",
-                                        "{t(\"taskDetail.files\")}"
-                                    }
-                                    ul { class: "flex flex-col divide-y divide-border rounded-lg border border-border",
-                                        for file in files {
-                                            FileLine {
-                                                key: "{file.name}",
-                                                name: file.name,
-                                                size: file.size,
-                                                url: file.url,
-                                                language,
-                                                on_open,
-                                            }
+                                ul {
+                                    class: "flex flex-col divide-y divide-border",
+                                    aria_label: t("taskDetail.files"),
+                                    for file in files {
+                                        FileLine {
+                                            key: "{file.name}",
+                                            name: file.name,
+                                            size: file.size,
+                                            url: file.url,
+                                            language,
+                                            on_open,
                                         }
                                     }
                                 }
                             }
                             if let Some(online_text) = online_text {
-                                p { class: "text-sm whitespace-pre-line", "{online_text}" }
-                            }
-                            if editable {
-                                div { class: "flex flex-wrap gap-2",
-                                    Button {
-                                        disabled: busy,
-                                        onclick: move |_| on_begin.call(()),
-                                        "{edit_label}"
-                                    }
+                                p { class: "max-w-[70ch] py-3 whitespace-pre-line text-secondary-foreground",
+                                    "{online_text}"
                                 }
                             }
+                            DateRows { rows: dates.clone() }
                         }
                     },
                     DetailMode::Edit => rsx! {
-                        div { class: "flex flex-col gap-4",
-                            div { class: "flex flex-col gap-2",
-                                h5 { class: "text-xs font-medium text-muted-foreground uppercase",
-                                    "{t(\"taskDetail.files\")}"
-                                }
-                                if draft_files.is_empty() {
-                                    p { class: "text-sm text-muted-foreground",
-                                        "{t(\"taskDetail.noFiles\")}"
-                                    }
-                                } else {
-                                    ul { class: "flex flex-col divide-y divide-border rounded-lg border border-border",
-                                        for file in draft_files {
-                                            DraftFileLine {
-                                                key: "{file.name}",
-                                                name: file.name,
-                                                size: file.size,
-                                                language,
-                                                busy,
-                                                on_delete,
+                        div { class: "flex flex-col gap-5 pt-2",
+                            if asks_files {
+                                div { class: "flex flex-col gap-2",
+                                    div { class: "flex min-h-6 items-center justify-between gap-4",
+                                        h4 { class: "font-medium", "{t(\"taskDetail.files\")}" }
+                                        if form.as_ref().is_some_and(|form| form.has_files) {
+                                            Button {
+                                                size: ButtonSize::Sm,
+                                                variant: ButtonVariant::Outline,
+                                                disabled: busy,
+                                                onclick: move |_| {
+                                                    if let Some(handler) = on_upload {
+                                                        handler.call(());
+                                                    }
+                                                },
+                                                "{t(\"taskDetail.addFiles\")}"
                                             }
                                         }
                                     }
-                                }
-                                div { class: "flex flex-wrap gap-2",
-                                    if form.as_ref().is_some_and(|form| form.has_files) {
-                                        Button {
-                                            size: ButtonSize::Sm,
-                                            variant: ButtonVariant::Outline,
-                                            disabled: busy,
-                                            onclick: move |_| {
-                                                if let Some(handler) = on_upload {
-                                                    handler.call(());
+                                    if draft_files.is_empty() {
+                                        EmptyNote { "{t(\"taskDetail.noFiles\")}" }
+                                    } else {
+                                        ul { class: CARD_LIST,
+                                            for file in draft_files {
+                                                DraftFileLine {
+                                                    key: "{file.name}",
+                                                    name: file.name,
+                                                    size: file.size,
+                                                    language,
+                                                    busy,
+                                                    on_delete,
                                                 }
-                                            },
-                                            "{t(\"taskDetail.addFiles\")}"
-                                        }
-                                    }
-                                }
-                                if let Some(form) = form.as_ref() {
-                                    div { class: "flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground",
-                                        if let Some(max_files) = form.max_files {
-                                            span { "{tn(\"taskDetail.maxFiles\", max_files)}" }
-                                        }
-                                        if let Some(max_bytes) = form.max_bytes {
-                                            span {
-                                                "{rust_i18n::t!(\"taskDetail.maxBytes\", size = format_size(Some(max_bytes), language))}"
                                             }
                                         }
-                                        if !form.accepted_types.is_empty() {
-                                            span {
-                                                "{rust_i18n::t!(\"taskDetail.acceptedTypes\", types = form.accepted_types.join(\", \"))}"
+                                    }
+                                    if let Some(form) = form.as_ref() {
+                                        div { class: "flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground",
+                                            if let Some(max_files) = form.max_files {
+                                                span { "{tn(\"taskDetail.maxFiles\", max_files)}" }
+                                            }
+                                            if let Some(max_bytes) = form.max_bytes {
+                                                span {
+                                                    "{rust_i18n::t!(\"taskDetail.maxBytes\", size = format_size(Some(max_bytes), language))}"
+                                                }
+                                            }
+                                            if !form.accepted_types.is_empty() {
+                                                span {
+                                                    "{rust_i18n::t!(\"taskDetail.acceptedTypes\", types = form.accepted_types.join(\", \"))}"
+                                                }
                                             }
                                         }
                                     }
@@ -791,10 +858,8 @@ pub fn TaskDetailView(
                             }
                             if let Some(form) = form.as_ref() {
                                 if form.requires_statement {
-                                    div { class: "flex flex-col gap-2 rounded-lg border border-border p-3",
-                                        h5 { class: "text-xs font-medium text-muted-foreground uppercase",
-                                            "{t(\"taskDetail.statement\")}"
-                                        }
+                                    div { class: "-mx-6 flex flex-col gap-2 rounded-2xl bg-card px-6 py-4",
+                                        h4 { class: "font-medium", "{t(\"taskDetail.statement\")}" }
                                         if let Some(statement_html) = form.statement_html.clone() {
                                             // Sanitized by the backend before it reaches the UI.
                                             div { class: RICH_TEXT, dangerous_inner_html: statement_html }
@@ -811,7 +876,7 @@ pub fn TaskDetailView(
                                     }
                                 }
                             }
-                            div { class: "flex flex-wrap gap-2",
+                            div { class: "flex flex-wrap items-center gap-2",
                                 Button {
                                     variant: ButtonVariant::Outline,
                                     disabled: busy,
@@ -831,55 +896,56 @@ pub fn TaskDetailView(
                                     },
                                     "{t(\"taskDetail.review\")}"
                                 }
+                                if needs_statement {
+                                    span { class: "ml-2 text-xs text-muted-foreground",
+                                        "{t(\"taskDetail.statementNeeded\")}"
+                                    }
+                                }
                             }
                         }
                     },
                     DetailMode::Review => rsx! {
-                        div { class: "flex flex-col gap-3",
-                            h5 { class: "text-sm font-semibold", "{t(\"taskDetail.reviewTitle\")}" }
-                            div { class: "flex flex-col gap-1",
-                                h6 { class: "text-xs font-medium text-muted-foreground uppercase",
-                                    "{t(\"taskDetail.files\")}"
-                                }
-                                if draft_files.is_empty() {
-                                    p { class: "text-sm text-muted-foreground",
-                                        "{t(\"taskDetail.noFiles\")}"
-                                    }
-                                } else {
-                                    ul { class: "flex flex-col divide-y divide-border rounded-lg border border-border",
-                                        for file in draft_files {
-                                            DraftFileLine {
-                                                key: "{file.name}",
-                                                name: file.name,
-                                                size: file.size,
-                                                language,
+                        div { class: "flex flex-col gap-4",
+                            p { class: "text-secondary-foreground", "{t(\"taskDetail.reviewTitle\")}" }
+                            div { class: CARD_LIST,
+                                if asks_files {
+                                    ReviewBlock { label: t("taskDetail.files"),
+                                        if draft_files.is_empty() {
+                                            p { class: "text-muted-foreground", "{t(\"taskDetail.noFiles\")}" }
+                                        } else {
+                                            ul {
+                                                for file in draft_files {
+                                                    DraftFileLine {
+                                                        key: "{file.name}",
+                                                        name: file.name,
+                                                        size: file.size,
+                                                        language,
+                                                    }
+                                                }
                                             }
                                         }
                                     }
                                 }
-                            }
-                            div { class: "flex flex-col gap-1",
-                                h6 { class: "text-xs font-medium text-muted-foreground uppercase",
-                                    "{t(\"taskDetail.onlineText\")}"
-                                }
-                                if text.trim().is_empty() {
-                                    p { class: "text-sm text-muted-foreground",
-                                        "{t(\"taskDetail.noText\")}"
+                                if asks_text {
+                                    ReviewBlock { label: t("taskDetail.onlineText"),
+                                        if text.trim().is_empty() {
+                                            p { class: "text-muted-foreground", "{t(\"taskDetail.noText\")}" }
+                                        } else {
+                                            p { class: "max-w-[70ch] whitespace-pre-line", "{text}" }
+                                        }
                                     }
-                                } else {
-                                    p { class: "text-sm whitespace-pre-line", "{text}" }
                                 }
-                            }
-                            if !comment.trim().is_empty() {
-                                div { class: "flex flex-col gap-1",
-                                    h6 { class: "text-xs font-medium text-muted-foreground uppercase",
-                                        "{t(\"taskDetail.comment\")}"
+                                if !comment.trim().is_empty() {
+                                    ReviewBlock { label: t("taskDetail.comment"),
+                                        p { class: "max-w-[70ch] whitespace-pre-line", "{comment}" }
                                     }
-                                    p { class: "text-sm whitespace-pre-line", "{comment}" }
                                 }
-                            }
-                            if statement {
-                                p { class: "text-sm", "{t(\"taskDetail.statementAccepted\")}" }
+                                if statement {
+                                    p { class: "flex items-center gap-2 py-3",
+                                        {icons::check("text-success-foreground")}
+                                        "{t(\"taskDetail.statementAccepted\")}"
+                                    }
+                                }
                             }
                             div { class: "flex flex-wrap gap-2",
                                 Button {
@@ -914,7 +980,7 @@ pub fn TaskDetailView(
                             div { class: "flex flex-col gap-3",
                                 match outcome.state {
                                     SubmitState::Submitted => rsx! {
-                                        Alert { variant: AlertVariant::Info, "{t(\"taskDetail.success\")}" }
+                                        Alert { variant: AlertVariant::Success, "{t(\"taskDetail.success\")}" }
                                         if comment_pending {
                                             div { class: "flex items-center gap-3 text-sm",
                                                 Spinner {}
@@ -1006,15 +1072,13 @@ pub fn TaskDetailView(
                 }
             }
 
-            section { class: "flex flex-col gap-2",
-                h4 { class: "text-sm font-semibold", "{t(\"taskDetail.description\")}" }
-                div { class: RICH_TEXT, dangerous_inner_html: description_html }
+            Section { title: t("taskDetail.description"),
+                div { class: "max-w-[70ch] {RICH_TEXT}", dangerous_inner_html: description_html }
             }
 
             if !attachments.is_empty() {
-                section { class: "flex flex-col gap-2",
-                    h4 { class: "text-sm font-semibold", "{t(\"taskDetail.attachments\")}" }
-                    ul { class: "flex flex-col divide-y divide-border rounded-lg border border-border",
+                Section { title: t("taskDetail.attachments"),
+                    ul { class: CARD_LIST,
                         for attachment in attachments {
                             FileLine {
                                 key: "{attachment.url}",
@@ -1030,10 +1094,9 @@ pub fn TaskDetailView(
             }
 
             if graded || grading.is_some() || grade.is_some() {
-                section { class: "flex flex-col gap-2",
-                    h4 { class: "text-sm font-semibold", "{t(\"taskDetail.grade\")}" }
+                Section { title: t("taskDetail.grade"),
                     div { class: "flex flex-wrap items-baseline gap-3",
-                        span { class: "text-lg font-semibold tabular-nums",
+                        span { class: "font-heading text-[28px]/8 font-normal",
                             "{format_grade(grade, language)}"
                         }
                         if let Some(grading) = grading.as_ref() {
@@ -1047,7 +1110,7 @@ pub fn TaskDetailView(
                             }
                         }
                     }
-                    h5 { class: "text-xs font-medium text-muted-foreground uppercase",
+                    h5 { class: "text-xs text-muted-foreground",
                         "{t(\"taskDetail.feedback\")}"
                     }
                     match grading.as_ref().and_then(|grading| grading.feedback_html.as_deref()) {
@@ -1062,12 +1125,11 @@ pub fn TaskDetailView(
             }
 
             if comment_enabled || !comments.is_empty() {
-                section { class: "flex flex-col gap-2",
-                    h4 { class: "text-sm font-semibold", "{t(\"taskDetail.comments\")}" }
+                Section { title: t("taskDetail.comments"),
                     if comments.is_empty() {
                         p { class: "text-sm text-muted-foreground", "{t(\"taskDetail.noComments\")}" }
                     } else {
-                        ul { class: "flex flex-col divide-y divide-border rounded-lg border border-border",
+                        ul { class: CARD_LIST,
                             for entry in comments {
                                 CommentEntry {
                                     key: "{entry.id}",
@@ -1095,7 +1157,8 @@ pub fn TaskDetailView(
                             div { class: "flex flex-wrap gap-2",
                                 Button {
                                     size: ButtonSize::Sm,
-                                    disabled: busy || comment_pending,
+                                    variant: ButtonVariant::Outline,
+                                    disabled: busy || comment_pending || comment.trim().is_empty(),
                                     onclick: move |_| {
                                         if let Some(handler) = on_comment {
                                             handler.call(comment.clone());
@@ -1199,9 +1262,6 @@ pub fn TaskDetailScreen(id: String) -> Element {
         Some(Ok(detail)) => Some(detail.clone()),
         _ => None,
     });
-    let subtitle = current
-        .as_ref()
-        .map(|detail| course_name(&detail.course.fullname).full);
 
     let on_open = {
         let api = api.clone();
@@ -1616,7 +1676,7 @@ pub fn TaskDetailScreen(id: String) -> Element {
     let on_comment_change = move |value: String| editor.write().comment = value;
     let on_statement = move |checked: bool| editor.write().statement = checked;
 
-    let body = if let Some(detail) = current {
+    if let Some(detail) = current {
         let text_conflict = editor.read().text_conflict();
         let EditorState {
             mode,
@@ -1631,7 +1691,7 @@ pub fn TaskDetailScreen(id: String) -> Element {
             comment_failed,
         } = editor();
 
-        rsx! {
+        return rsx! {
             TaskDetailView {
                 detail,
                 mode,
@@ -1648,7 +1708,9 @@ pub fn TaskDetailScreen(id: String) -> Element {
                 on_use_moodle_text,
                 on_begin,
                 on_open,
-                on_back: move |_| navigator.go_back(),
+                on_back: move |_| {
+                    navigator.push(Route::Tasks {});
+                },
                 on_upload,
                 on_delete,
                 on_review,
@@ -1662,24 +1724,24 @@ pub fn TaskDetailScreen(id: String) -> Element {
                 on_comment_change,
                 on_statement,
             }
+        };
+    }
+
+    let body = match state {
+        // A task that is not an assignment (or no longer synced) has no
+        // detail; say so quietly instead of offering a retry that cannot
+        // succeed.
+        Some(Err(error)) if error.kind == ErrorKind::NotFound => rsx! {
+            EmptyNote { "{t(\"taskDetail.noDetail\")}" }
+        },
+        Some(Err(error)) => {
+            rsx! { ErrorNote { kind: error.kind, on_retry: move |_| detail.restart() } }
         }
-    } else {
-        match state {
-            // A task that is not an assignment (or no longer synced) has no
-            // detail; say so quietly instead of offering a retry that cannot
-            // succeed.
-            Some(Err(error)) if error.kind == ErrorKind::NotFound => rsx! {
-                EmptyNote { "{t(\"taskDetail.noDetail\")}" }
-            },
-            Some(Err(error)) => {
-                rsx! { ErrorNote { kind: error.kind, on_retry: move |_| detail.restart() } }
-            }
-            _ => rsx! { Loading {} },
-        }
+        _ => rsx! { Loading {} },
     };
 
     rsx! {
-        Screen { title: t("taskDetail.title"), subtitle,
+        Screen { title: t("taskDetail.title"),
             {body}
         }
     }

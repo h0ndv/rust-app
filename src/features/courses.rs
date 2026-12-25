@@ -1,15 +1,11 @@
-use contracts::{CourseGroupDto, CourseSectionDto};
+use contracts::CourseGroupDto;
 use dioxus::prelude::*;
 
-use crate::components::{EmptyNote, ErrorNote, Loading, Screen};
+use crate::components::{CARD_LIST, EmptyNote, ErrorNote, Loading, RowLink, RowText, Screen};
 use crate::format::format_date_local;
 use crate::i18n::{Language, resolve_language, t, tn};
 use crate::router::Route;
 use crate::state::use_app;
-
-const GRID: &str = "grid gap-4 md:grid-cols-2 xl:grid-cols-3";
-const CARD: &str = "flex flex-col gap-3 rounded-xl border border-border p-4";
-const LINK: &str = "text-sm text-primary underline-offset-4 hover:underline";
 
 fn active_language() -> Language {
     resolve_language(&rust_i18n::locale())
@@ -22,89 +18,68 @@ pub fn course_route(group_id: &str) -> Route {
     }
 }
 
-#[component]
-fn SectionLine(section: CourseSectionDto) -> Element {
-    let language = active_language();
-    let label = section.section.unwrap_or_else(|| t("courses.section"));
-    let teacher = section.teacher.filter(|teacher| !teacher.is_empty());
-    let pending = (section.pending_tasks > 0).then(|| tn("courses.pending", section.pending_tasks));
-    let due = section.next_due_at.map(|due_at| {
-        t("courses.nextDue").replace("%{date}", &format_date_local(Some(due_at), language))
-    });
-
-    rsx! {
-        li { class: "flex flex-wrap items-center gap-2 text-sm",
-            span { class: "rounded bg-muted px-2 py-0.5 text-xs font-medium", "{label}" }
-            if let Some(teacher) = teacher {
-                span { class: "min-w-0 flex-1 truncate text-muted-foreground", "{teacher}" }
-            }
-            if let Some(pending) = pending {
-                span { class: "text-xs text-muted-foreground", "{pending}" }
-            }
-            if let Some(due) = due {
-                span { class: "text-xs text-muted-foreground", "{due}" }
+/// `IGR-00167 · 00G, A0C · Ana Pérez`. Several sections of one course, such as a
+/// lecture and its lab, share a row.
+pub fn course_line(group: &CourseGroupDto) -> String {
+    fn joined<'a>(values: impl Iterator<Item = Option<&'a str>>) -> String {
+        let mut unique: Vec<&str> = Vec::new();
+        for value in values.flatten().filter(|value| !value.is_empty()) {
+            if !unique.contains(&value) {
+                unique.push(value);
             }
         }
+        unique.join(", ")
     }
+
+    [
+        group.code.clone(),
+        joined(
+            group
+                .sections
+                .iter()
+                .map(|section| section.section.as_deref()),
+        ),
+        joined(
+            group
+                .sections
+                .iter()
+                .map(|section| section.teacher.as_deref()),
+        ),
+    ]
+    .into_iter()
+    .filter(|part| !part.is_empty())
+    .collect::<Vec<_>>()
+    .join(" · ")
 }
 
 #[component]
-fn CourseCardBody(group: CourseGroupDto) -> Element {
-    let CourseGroupDto {
-        code,
-        name,
-        sections,
-        ..
-    } = group;
+fn CourseRow(group: CourseGroupDto, language: Language) -> Element {
+    let pending: i64 = group
+        .sections
+        .iter()
+        .map(|section| section.pending_tasks)
+        .sum();
+    let due = group
+        .sections
+        .iter()
+        .filter_map(|section| section.next_due_at)
+        .min()
+        .map(|due_at| {
+            t("courses.nextDue").replace("%{date}", &format_date_local(Some(due_at), language))
+        });
 
     rsx! {
-        header { class: "flex flex-col gap-1",
-            span { class: "text-xs font-medium tracking-wide text-muted-foreground uppercase",
-                "{code}"
-            }
-            h3 { class: "text-base font-semibold", "{name}" }
-        }
-        ul { class: "flex flex-col gap-2",
-            for section in sections {
-                SectionLine { key: "{section.id}", section }
-            }
-        }
-    }
-}
-
-#[component]
-fn CourseCard(group: CourseGroupDto) -> Element {
-    rsx! {
-        article { class: CARD,
-            CourseCardBody { group }
-        }
-    }
-}
-
-#[component]
-fn CourseCardLink(group: CourseGroupDto) -> Element {
-    let route = course_route(&group.id);
-
-    rsx! {
-        article { class: CARD,
-            CourseCardBody { group }
-            Link { to: route, class: LINK, "{t(\"courses.viewDetail\")}" }
-        }
-    }
-}
-
-#[component]
-pub fn CoursesGrid(groups: Vec<CourseGroupDto>) -> Element {
-    if groups.is_empty() {
-        return rsx! {
-            EmptyNote { "{t(\"courses.empty\")}" }
-        };
-    }
-
-    rsx! {
-        div { class: GRID,
-            for group in groups {
-                CourseCard { key: "{group.id}", group }
+        li {
+            RowLink { route: course_route(&group.id), class: "min-h-16",
+                RowText { title: group.name.clone(), meta: course_line(&group) }
+                span { class: "flex shrink-0 flex-col items-end",
+                    if pending > 0 {
+                        span { class: "text-secondary-foreground", "{tn(\"courses.pending\", pending)}" }
+                    }
+                    if let Some(due) = due {
+                        span { class: "text-xs text-muted-foreground", "{due}" }
+                    }
+                }
             }
         }
     }
@@ -118,10 +93,12 @@ pub fn CoursesView(groups: Vec<CourseGroupDto>) -> Element {
         };
     }
 
+    let language = active_language();
+
     rsx! {
-        div { class: GRID,
+        ul { class: CARD_LIST,
             for group in groups {
-                CourseCardLink { key: "{group.id}", group }
+                CourseRow { key: "{group.id}", group, language }
             }
         }
     }

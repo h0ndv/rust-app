@@ -69,11 +69,11 @@ command rename breaks the build instead of the running app.
 | ------------------------- | -------------------------------------------------------------------------- |
 | `crates/contracts/`       | DTOs, commands payloads and `AppError` wire types shared by both sides     |
 | `src/`                    | Dioxus app: router, context, transport, theme, formatting, i18n            |
-| `src/components/`         | Shell, sidebar, headers, toasts and the component primitives               |
+| `src/components/`         | Shell, top bar, sidebar, status chips, toasts and component primitives     |
 | `src/features/`           | One module per screen; renders from a DTO, holds no global state           |
 | `tests/`                  | Dioxus SSR tests for the interface                                         |
 | `locales/`                | `en.yml` and `es.yml`, loaded at compile time by `rust-i18n`               |
-| `assets/`                 | Tailwind sources, generated `app.css`, self-hosted Inter and Geist Mono    |
+| `assets/`                 | Tailwind sources, generated `app.css`, self-hosted fonts and licences      |
 | `src-tauri/src/lib.rs`    | Builder, setup, DB bootstrap, command registry                             |
 | `src-tauri/src/state.rs`  | `AppState { pool, repo, sync, downloads_fallback }`                        |
 | `src-tauri/src/error.rs`  | `AppError` with `kind` and a technical message                             |
@@ -140,7 +140,7 @@ without a session. The Microsoft cookies do survive (`ESTSAUTHPERSISTENT`,
 
 The app must treat "no session" as a normal startup state, not as an error. Every session
 transition emits `session://changed` through the injected emitter. The app opens with the
-cached snapshot and a reconnect banner; onboarding is only the first run with no local data.
+cached snapshot and a reconnect chip; onboarding is only the first run with no local data.
 
 ### Health
 
@@ -464,9 +464,9 @@ interface types. Only `upload_submission_file`, `delete_submission_file`,
 | Sync       | `start_sync`, `cancel_sync`, `sync_status`                                                                                                            |
 | Reads      | `get_dashboard`, `has_local_data`, `list_courses`, `get_course`, `list_tasks`, `list_resources`, `list_grades`, `get_schedule`, `list_news`, `list_sync_runs`, `list_source_status`, `list_archive`, `search`, `recent_searches` |
 | Submission | `get_task_detail`, `begin_submission`, `upload_submission_file`, `delete_submission_file`, `pick_submission_files`, `submit_assignment`, `cancel_submission`, `add_submission_comment` |
-| Settings   | `get_settings`, `save_settings`, `set_language`, `set_window_theme`                                                                                   |
+| Settings   | `get_settings`, `save_settings`, `set_language`, `set_theme`, `set_window_theme`, `pick_downloads_folder`                                                                                   |
 | Downloads  | `download_file`, `open_downloaded`, `open_downloads_folder`                                                                                          |
-| Actions    | `acknowledge`, `open_in_app`, `export_data`, `export_calendar`, `clear_downloads`, `recovery_notice`, `reset_onboarding`, `clear_data`, `notification_permission`, `request_notification_permission`, `send_notification` |
+| Actions    | `acknowledge`, `acknowledge_all`, `open_in_app`, `export_data`, `export_calendar`, `clear_downloads`, `recovery_notice`, `reset_onboarding`, `clear_data`, `notification_permission`, `request_notification_permission`, `send_notification` |
 
 Filters (`TaskFilter`, `ResourceFilter`) travel lowercase so the JSON stays
 `"overdue"`, `"new"`. `no_data` is spelled out in the enum because the lowercase rename
@@ -474,11 +474,21 @@ would produce `nodata`.
 
 Novedades reads unread rows straight from `activities`, `files` and `announcements`;
 `acknowledge` updates the entity and the `events` novelty log in one call, and the
-interface bumps `data_version` so the badge clears on every screen.
+interface bumps `data_version` so the badge clears on every screen. `acknowledge_all` does
+the same for every unread row, or for one kind. Opening an item from Novedades marks it as
+read.
+
+Search runs while the user types. `search` takes a `remember` flag, so only a submitted
+query, or one whose result was opened, enters `recent_searches`. A Moodle resource that
+matches together with its own file is returned once, as the file.
 
 The interface language lives in `settings.language` and defaults to `"en"`. Adding a
 language is a `locales/<code>.yml` file plus a `Language` variant in `src/i18n.rs`; the
 contracts and the commands stay untouched.
+
+The top bar swaps light and dark and stores it with `set_theme`; Settings also offers
+`system`. `set_window_theme` receives the preference, not the resolved colour: the media
+query follows the window, so a fixed colour would hide the next change of the system.
 
 The other settings are read where they are used: the scheduler reads
 `settings.sync_interval_minutes` every minute, the download worker reads

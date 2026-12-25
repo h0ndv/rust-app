@@ -53,6 +53,12 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
+/// Whether the screen is dark now, whatever the preference says.
+pub fn is_dark() -> bool {
+    let preference = PREFERENCE.with(|preference| preference.get().as_str());
+    resolve_theme(preference, system_prefers_dark()) == "dark"
+}
+
 pub fn init_theme(value: &str, api: &Api) {
     PREFERENCE.with(|preference| preference.set(normalize_theme(value)));
 
@@ -125,10 +131,7 @@ fn detach_listener() {
 fn apply() {
     use wasm_bindgen::JsCast;
 
-    let resolved = resolve_theme(
-        PREFERENCE.with(|preference| preference.get().as_str()),
-        system_prefers_dark(),
-    );
+    let resolved = if is_dark() { "dark" } else { "light" };
 
     if let Some(root) = web_sys::window()
         .and_then(|window| window.document())
@@ -145,9 +148,11 @@ fn apply() {
 
     let api = API.with(|slot| slot.borrow().clone());
     if let Some(api) = api {
-        let theme = resolved.to_string();
+        // The media query follows the window: a fixed colour there would hide
+        // the next change of the system.
+        let theme = PREFERENCE.with(|preference| preference.get().as_str());
         wasm_bindgen_futures::spawn_local(async move {
-            let _ = api.set_window_theme(&theme).await;
+            let _ = api.set_window_theme(theme).await;
         });
     }
 }
@@ -162,4 +167,9 @@ fn system_prefers_dark() -> bool {
                 .flatten()
         })
         .is_some_and(|media| media.matches())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn system_prefers_dark() -> bool {
+    false
 }

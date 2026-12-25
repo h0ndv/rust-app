@@ -3,13 +3,17 @@ use dioxus::prelude::*;
 
 use crate::components::primitives::{Button, ButtonSize, ButtonVariant, TextInput};
 use crate::components::shell::SEARCH_INPUT;
-use crate::components::{EmptyNote, ErrorNote, Loading, Screen, SourceLink};
+use crate::components::{
+    CARD_LIST, EmptyNote, ErrorNote, Loading, OpenRow, RowLink, RowText, Screen, Section, TabBar,
+    TabItem,
+};
 use crate::course::course_name;
-use crate::domain::{ITEM_KIND_KEY, ItemKind, item_kind};
+use crate::domain::item_label_key;
 use crate::i18n::t;
-use crate::open::open_in_app;
-use crate::router::Route;
-use crate::state::{spawn_future, use_app};
+use crate::icons;
+use crate::open::use_open_in_app;
+use crate::router::{Route, item_route};
+use crate::state::{sleep_ms, spawn_future, use_app};
 
 pub use crate::shortcut::is_search_shortcut;
 
@@ -43,14 +47,7 @@ pub fn search_url(query: &str) -> String {
 }
 
 pub fn search_route(hit: &SearchHitDto) -> Route {
-    let Some(group_id) = hit.group_id.clone() else {
-        return Route::Courses {};
-    };
-
-    let focus =
-        (item_kind(Some(&hit.kind)) != Some(ItemKind::Announcement)).then(|| hit.id.clone());
-
-    Route::CourseDetail { group_id, focus }
+    item_route(&hit.kind, &hit.id, hit.group_id.as_deref()).unwrap_or(Route::Courses {})
 }
 
 pub fn search_link(hit: &SearchHitDto) -> String {
@@ -79,7 +76,7 @@ pub const SEARCH_FILTERS: [(SearchFilter, &str); 4] = [
 ];
 
 impl SearchFilter {
-    fn matches(self, kind: &str) -> bool {
+    pub fn matches(self, kind: &str) -> bool {
         match self {
             SearchFilter::All => true,
             SearchFilter::Tasks => kind == "activity",
@@ -87,6 +84,14 @@ impl SearchFilter {
             SearchFilter::Announcements => kind == "announcement",
         }
     }
+}
+
+/// How many items each filter holds, in the order of [`SEARCH_FILTERS`].
+pub fn filter_counts<'a>(kinds: impl Iterator<Item = &'a str> + Clone) -> Vec<usize> {
+    SEARCH_FILTERS
+        .into_iter()
+        .map(|(filter, _)| kinds.clone().filter(|kind| filter.matches(kind)).count())
+        .collect()
 }
 
 pub fn filter_hits(hits: Vec<SearchHitDto>, filter: SearchFilter) -> Vec<SearchHitDto> {
@@ -104,45 +109,39 @@ pub fn no_results(query: &str) -> String {
 }
 
 #[component]
+fn HitText(title: String, meta: String, meta_title: Option<String>, body: String) -> Element {
+    rsx! {
+        span { class: "flex min-w-0 flex-1 flex-col",
+            RowText { title, meta, meta_title }
+            if !body.is_empty() {
+                span { class: "mt-1 line-clamp-2 max-w-[75ch] text-secondary-foreground", "{body}" }
+            }
+        }
+    }
+}
+
+#[component]
 fn SearchHit(hit: SearchHitDto, on_open: EventHandler<String>) -> Element {
-    let kind = item_kind(Some(&hit.kind)).unwrap_or(ItemKind::Other);
-    let label = t(ITEM_KIND_KEY[kind as usize]);
-    let title = hit.title.clone();
-    let body = hit.body.clone();
-    let course = hit.course.as_deref().map(course_name);
-    let url = hit.url.clone();
-    let link = hit.group_id.is_some().then(|| search_route(&hit));
+    let label = t(item_label_key(&hit.kind, &hit.id));
+    let course = hit.course.as_deref().map(course_name).unwrap_or_default();
+    let meta = if course.short.is_empty() {
+        label
+    } else {
+        format!("{label} · {}", course.short)
+    };
+    let meta_title = course.tooltip();
+    let route = item_route(&hit.kind, &hit.id, hit.group_id.as_deref());
 
     rsx! {
-        li { class: "flex flex-col gap-1 p-3",
-            div { class: "flex flex-wrap items-center gap-2",
-                span { class: "rounded bg-muted px-2 py-0.5 text-xs font-medium uppercase",
-                    "{label}"
+        li {
+            if hit.url.is_some() {
+                OpenRow { url: hit.url, class: "min-h-14", on_open,
+                    HitText { title: hit.title, meta, meta_title, body: hit.body }
                 }
-                span { class: "text-sm font-medium",
-                    if let Some(url) = url {
-                        SourceLink { url, title, on_open }
-                    } else if let Some(route) = link {
-                        Link {
-                            to: route,
-                            title: t("common.openCourse"),
-                            class: "underline-offset-4 hover:underline",
-                            "{title}"
-                        }
-                    } else {
-                        "{title}"
-                    }
+            } else {
+                RowLink { route, class: "min-h-14",
+                    HitText { title: hit.title, meta, meta_title, body: hit.body }
                 }
-                if let Some(course) = course {
-                    span {
-                        class: "text-xs text-muted-foreground",
-                        title: course.tooltip(),
-                        "{course.short}"
-                    }
-                }
-            }
-            if !body.is_empty() {
-                p { class: "text-xs text-muted-foreground", "{body}" }
             }
         }
     }
@@ -152,45 +151,53 @@ fn SearchHit(hit: SearchHitDto, on_open: EventHandler<String>) -> Element {
 pub fn SearchResultsView(
     results: SearchResultsDto,
     #[props(default)] filter: SearchFilter,
+    #[props(default)] on_filter: EventHandler<SearchFilter>,
     #[props(default)] on_open: EventHandler<String>,
+    #[props(default)] on_pick: EventHandler<()>,
 ) -> Element {
-    let items = filter_hits(results.items, filter);
-
-    if items.is_empty() {
+    if results.items.is_empty() {
         return rsx! {
             EmptyNote { "{no_results(&results.query)}" }
         };
     }
 
+    let counts = filter_counts(results.items.iter().map(|hit| hit.kind.as_str()));
+    let items = filter_hits(results.items, filter);
+
     rsx! {
-        ul { class: "flex flex-col divide-y divide-border rounded-lg border border-border",
-            for hit in items {
-                SearchHit { key: "{hit.kind}-{hit.id}", hit, on_open }
+        div { class: "flex flex-col gap-7",
+            SearchFilters { active: filter, counts, on_change: on_filter }
+            if items.is_empty() {
+                EmptyNote { "{no_results(&results.query)}" }
+            } else {
+                ul { class: CARD_LIST, onclick: move |_| on_pick.call(()),
+                    for hit in items {
+                        SearchHit { key: "{hit.kind}-{hit.id}", hit, on_open }
+                    }
+                }
             }
         }
     }
 }
 
 #[component]
-pub fn SearchFilters(active: SearchFilter, on_change: EventHandler<SearchFilter>) -> Element {
+pub fn SearchFilters(
+    active: SearchFilter,
+    counts: Vec<usize>,
+    on_change: EventHandler<SearchFilter>,
+) -> Element {
+    let items = SEARCH_FILTERS
+        .into_iter()
+        .enumerate()
+        .map(|(index, (value, key))| TabItem {
+            value,
+            label: t(key),
+            count: counts.get(index).copied(),
+        })
+        .collect::<Vec<_>>();
+
     rsx! {
-        div { class: "flex flex-wrap gap-2", role: "group", aria_label: t("search.filters"),
-            for (value, key) in SEARCH_FILTERS {
-                Button {
-                    key: "{key}",
-                    size: ButtonSize::Sm,
-                    variant: if active == value {
-                        ButtonVariant::Primary
-                    } else {
-                        ButtonVariant::Outline
-                    },
-                    class: "rounded-full",
-                    aria_pressed: (active == value).to_string(),
-                    onclick: move |_| on_change.call(value),
-                    "{t(key)}"
-                }
-            }
-        }
+        TabBar { items, active, aria_label: t("search.filters"), on_change }
     }
 }
 
@@ -201,17 +208,13 @@ pub fn RecentSearches(queries: Vec<String>, on_pick: EventHandler<String>) -> El
     }
 
     rsx! {
-        div { class: "flex flex-col gap-2",
-            span { class: "text-xs font-medium text-muted-foreground uppercase",
-                "{t(\"search.recent\")}"
-            }
+        Section { title: t("search.recent"),
             div { class: "flex flex-wrap gap-2",
                 for query in queries {
                     Button {
                         key: "{query}",
                         size: ButtonSize::Sm,
-                        variant: ButtonVariant::Outline,
-                        class: "rounded-full",
+                        variant: ButtonVariant::Quiet,
                         onclick: {
                             let query = query.clone();
                             move |_| on_pick.call(query.clone())
@@ -224,6 +227,17 @@ pub fn RecentSearches(queries: Vec<String>, on_pick: EventHandler<String>) -> El
     }
 }
 
+/// How long the box stays still before it searches.
+const TYPING_MS: u32 = 200;
+
+/// `submitted` separates a search from the words typed on the way to it: only
+/// the first one is kept among the recent searches.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Query {
+    text: String,
+    submitted: bool,
+}
+
 #[component]
 pub fn SearchScreen(q: Option<String>) -> Element {
     let app = use_app();
@@ -231,7 +245,10 @@ pub fn SearchScreen(q: Option<String>) -> Element {
     let data_version = app.data_version;
     let start = q.clone().unwrap_or_default();
     let mut input = use_signal(|| start.clone());
-    let mut query = use_signal(|| start.clone());
+    let mut query = use_signal(|| Query {
+        text: start.clone(),
+        submitted: false,
+    });
     let mut filter = use_signal(SearchFilter::default);
 
     // The router reuses the scope between two `/buscar?q=` URLs, so the prop
@@ -245,8 +262,14 @@ pub fn SearchScreen(q: Option<String>) -> Element {
             return;
         }
         synced.set(next.clone());
-        input.set(next.clone());
-        query.set(next);
+        // A submit already searched for it and then changed the address.
+        if query.peek().text != next {
+            input.set(next.clone());
+            query.set(Query {
+                text: next,
+                submitted: false,
+            });
+        }
     }));
 
     let recent_api = app.api.clone();
@@ -260,41 +283,64 @@ pub fn SearchScreen(q: Option<String>) -> Element {
         let query = query();
         let api = resource_api.clone();
         async move {
-            if query.is_empty() {
+            if query.text.is_empty() {
                 return None;
             }
 
-            Some(api.search(&query).await)
+            Some(api.search(&query.text, query.submitted).await)
         }
     });
 
-    let pending = matches!(*results.state().read(), UseResourceState::Pending);
     let mut submit = move |text: String| {
         let cleaned = normalize_query(&text);
         input.set(cleaned.clone());
-        query.set(cleaned.clone());
+        query.set(Query {
+            text: cleaned.clone(),
+            submitted: true,
+        });
         push_search_route(&cleaned);
     };
 
-    let on_open = {
-        let api = app.api.clone();
-        let toasts = app.toasts.clone();
-        move |url: String| {
-            let api = api.clone();
-            let toasts = toasts.clone();
-            spawn_future(async move {
-                open_in_app(&api, &toasts, &url).await;
-            });
+    // Each key starts the wait again. The task belongs to the screen, so
+    // leaving it drops a search that nobody would see.
+    let mut waiting = use_signal(|| None::<dioxus::core::Task>);
+    let on_type = move |value: String| {
+        input.set(value.clone());
+        if let Some(task) = waiting.take() {
+            task.cancel();
         }
+        waiting.set(Some(spawn(async move {
+            sleep_ms(TYPING_MS).await;
+            let text = normalize_query(&value);
+            if query.peek().text != text {
+                query.set(Query {
+                    text,
+                    submitted: false,
+                });
+            }
+        })));
     };
 
-    let body = if query().is_empty() {
+    let on_open = use_open_in_app();
+    let pick_api = app.api.clone();
+    let on_pick = move |_: ()| {
+        let Query { text, submitted } = query.peek().clone();
+        if submitted {
+            return;
+        }
+        let api = pick_api.clone();
+        spawn_future(async move {
+            let _ = api.search(&text, true).await;
+        });
+    };
+
+    let body = if query.read().text.is_empty() {
         let recents = match recent.cloned() {
             Some(Ok(items)) => items,
             _ => Vec::new(),
         };
         rsx! {
-            div { class: "flex flex-col gap-6",
+            div { class: "flex flex-col gap-7",
                 if !recents.is_empty() {
                     RecentSearches {
                         queries: recents,
@@ -304,12 +350,20 @@ pub fn SearchScreen(q: Option<String>) -> Element {
                 EmptyNote { "{t(\"search.emptyQuery\")}" }
             }
         }
-    } else if pending {
-        rsx! { Loading {} }
     } else {
+        // The last results stay until the next ones arrive, so the list does
+        // not flicker with every key.
         match results.cloned() {
             Some(Some(Ok(results))) => {
-                rsx! { SearchResultsView { results, filter: filter(), on_open } }
+                rsx! {
+                    SearchResultsView {
+                        results,
+                        filter: filter(),
+                        on_filter: move |next| filter.set(next),
+                        on_open,
+                        on_pick,
+                    }
+                }
             }
             Some(Some(Err(error))) => {
                 rsx! { ErrorNote { kind: error.kind, on_retry: move |_| results.restart() } }
@@ -326,21 +380,23 @@ pub fn SearchScreen(q: Option<String>) -> Element {
                     event.prevent_default();
                     submit(input());
                 },
-                TextInput {
-                    id: SEARCH_INPUT,
-                    class: "flex-1",
-                    placeholder: t("search.placeholder"),
-                    aria_label: t("search.title"),
-                    aria_keyshortcuts: "Control+K",
-                    value: input(),
-                    oninput: move |value| input.set(value),
+                div { class: "relative flex-1",
+                    {icons::search("pointer-events-none absolute top-2.5 left-3 text-muted-foreground")}
+                    TextInput {
+                        id: SEARCH_INPUT,
+                        class: "pl-9",
+                        placeholder: t("search.placeholder"),
+                        aria_label: t("search.title"),
+                        aria_keyshortcuts: "Control+K",
+                        value: input(),
+                        oninput: on_type,
+                    }
                 }
                 Button {
                     html_type: "submit",
                     "{t(\"search.button\")}"
                 }
             }
-            SearchFilters { active: filter(), on_change: move |next| filter.set(next) }
             {body}
         }
     }

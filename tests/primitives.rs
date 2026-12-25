@@ -81,7 +81,7 @@ fn buttons_expose_their_accessible_name_and_state() {
     assert!(html.contains("aria-pressed=\"true\""), "html was {html}");
     assert!(html.contains("title=\"Open\""), "html was {html}");
     assert!(html.contains("focus-visible:ring-2"), "html was {html}");
-    assert!(html.contains("h-7"), "the small size wins: {html}");
+    assert!(html.contains("h-6"), "the small size wins: {html}");
 }
 
 #[test]

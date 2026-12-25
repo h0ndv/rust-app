@@ -1,6 +1,7 @@
 use dioxus::prelude::*;
 
 use crate::components::AppShell;
+use crate::domain::{ItemKind, item_kind};
 use crate::features::archive::ArchiveScreen;
 use crate::features::course_detail::CourseDetailScreen;
 use crate::features::courses::CoursesScreen;
@@ -42,4 +43,17 @@ pub enum Route {
     Search { q: Option<String> },
     #[route("/ajustes", SettingsScreen)]
     Settings {},
+}
+
+/// Where an item of a mixed list opens. An assignment has its own screen; the
+/// rest is a row of its course, except announcements, which no screen lists.
+pub fn item_route(kind: &str, id: &str, group_id: Option<&str>) -> Option<Route> {
+    if id.starts_with("assign:") {
+        return Some(Route::TaskDetail { id: id.into() });
+    }
+
+    group_id.map(|group_id| Route::CourseDetail {
+        group_id: group_id.into(),
+        focus: (item_kind(Some(kind)) != Some(ItemKind::Announcement)).then(|| id.into()),
+    })
 }

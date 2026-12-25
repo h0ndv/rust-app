@@ -24,7 +24,7 @@ fn task(id: &str, status: &str) -> TaskDto {
 #[component]
 fn TasksHarness(tasks: Vec<TaskDto>) -> Element {
     rsx! {
-        TasksView { tasks, on_open: |_| {}, on_detail: |_| {} }
+        TasksView { tasks }
     }
 }
 
@@ -114,17 +114,6 @@ fn a_grade_shows_only_when_present() {
 }
 
 #[test]
-fn the_open_action_needs_a_url() {
-    let mut linked = task("Con enlace", "pending");
-    linked.url = Some("https://example.test/task".into());
-    let plain = task("Sin enlace", "pending");
-
-    let html = common::with_locale(Language::En, || render(vec![linked, plain]));
-
-    assert_eq!(html.matches(">Open<").count(), 1, "html was {html}");
-}
-
-#[test]
 fn an_empty_list_shows_the_empty_note() {
     let html = common::with_locale(Language::En, || render(Vec::new()));
 
@@ -149,62 +138,33 @@ fn the_copy_and_the_grade_follow_the_locale() {
     let mut graded = task("Control 1", "atrasada");
     graded.grade = Some(6.5);
     graded.is_new = true;
-    graded.url = Some("https://example.test/task".into());
 
     let html = common::with_locale(Language::Es, || render(vec![graded]));
 
     assert!(html.contains("Atrasada"), "html was {html}");
     assert!(html.contains("Nuevo"), "html was {html}");
     assert!(html.contains("6,5"), "html was {html}");
-    assert!(html.contains("Abrir"), "html was {html}");
     assert!(!html.contains("6.5"), "html was {html}");
 }
 
 #[test]
-fn a_row_shows_the_section_and_opens_the_detail() {
+fn a_row_tells_the_section_next_to_the_course() {
     let mut sectioned = task("assign:9", "pendiente");
-    sectioned.title = "Taller".into();
     sectioned.course_section = Some("00G".into());
 
     let html = common::with_locale(Language::Es, || render(vec![sectioned]));
 
-    assert!(html.contains("00G"), "html was {html}");
-    assert!(html.contains("Ver detalle"), "html was {html}");
-    assert!(
-        html.contains("aria-label=\"Ver detalle: Taller\""),
-        "html was {html}"
-    );
+    assert!(html.contains(">Minería de Datos · 00G<"), "html was {html}");
 }
 
 #[test]
-fn a_row_shows_the_course_shortname() {
-    let mut shortnamed = task("assign:9", "pendiente");
-    shortnamed.course_section = Some("00G".into());
-    shortnamed.course_shortname = Some("30061.202620".into());
+fn rows_have_no_buttons_of_their_own() {
+    let mut linked = task("assign:1", "pending");
+    linked.url = Some("https://example.test/task".into());
 
-    let html = common::with_locale(Language::Es, || render(vec![shortnamed]));
+    let html = common::with_locale(Language::En, || render(vec![linked]));
 
-    assert!(html.contains("00G"), "html was {html}");
-    assert!(html.contains("30061.202620"), "html was {html}");
-    assert!(
-        html.contains(">30061.202620</span>"),
-        "the shortname is a badge, not the title: {html}"
-    );
-}
-
-#[test]
-fn only_assignment_tasks_offer_the_detail_button() {
-    let assignable = task("assign:1", "pendiente");
-    let quiz = task("quiz:2", "pendiente");
-
-    let html = common::with_locale(Language::Es, || render(vec![assignable, quiz]));
-
-    assert_eq!(
-        html.matches(">Ver detalle</button>").count(),
-        1,
-        "html was {html}"
-    );
-    assert!(html.contains("assign:1"), "html was {html}");
+    assert!(!html.contains("<button"), "html was {html}");
 }
 
 #[component]
@@ -226,6 +186,23 @@ fn mixed() -> Vec<TaskDto> {
     ]
 }
 
+fn plain(html: &str) -> String {
+    let mut text = String::new();
+    let mut tag = false;
+    for c in html.chars() {
+        match c {
+            '<' => {
+                tag = true;
+                text.push(' ');
+            }
+            '>' => tag = false,
+            c if !tag => text.push(c),
+            _ => {}
+        }
+    }
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 #[test]
 fn the_filters_count_their_tasks() {
     let html = common::with_locale(Language::En, || {
@@ -234,9 +211,11 @@ fn the_filters_count_their_tasks() {
         })
     });
 
-    for label in ["To hand in (3)", "Submitted (1)", "Graded (1)", "All (6)"] {
-        assert!(html.contains(label), "{label} missing in {html}");
-    }
+    let text = plain(&html);
+    assert_eq!(
+        text, "To hand in 3 Submitted 1 Graded 1 All 6",
+        "html was {html}"
+    );
     assert_eq!(html.matches("<button").count(), 4, "html was {html}");
     assert_eq!(
         html.matches("aria-pressed=\"true\"").count(),
@@ -254,7 +233,7 @@ fn the_filters_have_no_count_until_the_list_loads() {
     });
 
     assert!(html.contains("To hand in"), "html was {html}");
-    assert!(!html.contains("(0)"), "html was {html}");
+    assert!(!html.contains(">0<"), "html was {html}");
 }
 
 #[test]

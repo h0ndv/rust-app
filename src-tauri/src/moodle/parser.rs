@@ -48,6 +48,41 @@ fn text_of(element: ElementRef<'_>) -> String {
     collapse(&element.text().collect::<String>())
 }
 
+/// The text with one line per block, so a paragraph does not run into the next.
+fn lines_of(element: ElementRef<'_>) -> String {
+    fn write(element: ElementRef<'_>, out: &mut String) {
+        for child in element.children() {
+            if let Some(text) = child.value().as_text() {
+                out.extend(
+                    text.chars()
+                        .map(|c| if c.is_whitespace() { ' ' } else { c }),
+                );
+            }
+            let Some(child) = ElementRef::wrap(child) else {
+                continue;
+            };
+            let edge = match child.value().name() {
+                "p" | "div" | "br" | "li" | "ul" | "ol" | "table" | "tr" | "h1" | "h2" | "h3"
+                | "h4" | "h5" | "h6" | "blockquote" | "section" | "article" | "header"
+                | "footer" | "pre" | "dt" | "dd" => "\n",
+                "td" | "th" => " ",
+                _ => "",
+            };
+            out.push_str(edge);
+            write(child, out);
+            out.push_str(edge);
+        }
+    }
+
+    let mut text = String::new();
+    write(element, &mut text);
+    text.lines()
+        .map(collapse)
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// The file and comment endpoints answer a 200 with an `errorcode` when the
 /// login is gone, so the status alone would read as a refusal.
 pub fn ensure_logged_in(answer: &Value) -> Result<(), AppError> {
@@ -636,12 +671,25 @@ pub fn parse_description_attachments(html: &str) -> Vec<MoodleFile> {
 
 pub fn parse_description(html: &str) -> String {
     let doc = Html::parse_document(html);
-    description_element(&doc).map(text_of).unwrap_or_default()
+    description_element(&doc).map(lines_of).unwrap_or_default()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_description_keeps_one_line_per_block() {
+        let html = r#"<div id="intro"><h4>Información</h4>
+            <p>Detecta <b>amenazas</b>
+            potenciales.</p><p>Instrucciones<br>Es individual.</p>
+            <ul><li>Uno</li><li>Dos</li></ul></div>"#;
+
+        assert_eq!(
+            parse_description(html),
+            "Información\nDetecta amenazas potenciales.\nInstrucciones\nEs individual.\nUno\nDos"
+        );
+    }
 
     #[test]
     fn names_unnamed_sections_in_english() {

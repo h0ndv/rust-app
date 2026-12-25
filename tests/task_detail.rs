@@ -85,6 +85,7 @@ fn graded_detail() -> TaskDetailDto {
         }),
         form: None,
         warnings: Vec::new(),
+        url: None,
     }
 }
 
@@ -165,7 +166,7 @@ fn an_editable_submitted_detail_offers_the_update_label() {
 }
 
 #[test]
-fn an_editable_new_detail_offers_the_edit_label() {
+fn an_editable_new_detail_offers_to_add_the_submission() {
     let mut detail = graded_detail();
     detail.submitted = false;
     detail.graded = false;
@@ -176,7 +177,8 @@ fn an_editable_new_detail_offers_the_edit_label() {
 
     let html = common::with_locale(Language::Es, || render(detail));
 
-    assert!(html.contains("Editar entrega"), "html was {html}");
+    assert!(html.contains("Hacer entrega"), "html was {html}");
+    assert!(!html.contains("Editar entrega"), "html was {html}");
     assert!(!html.contains("Actualizar entrega"), "html was {html}");
     assert!(!html.contains("Entregar"), "html was {html}");
 }
@@ -321,6 +323,7 @@ fn harness(props: HarnessProps) -> Element {
     let session = use_signal(|| None::<SessionState>);
     let data_version = use_signal(|| 0u64);
     let language = use_signal(|| Language::En);
+    let theme = use_signal(Default::default);
     use_context_provider(|| AppContext {
         api,
         sync,
@@ -328,6 +331,7 @@ fn harness(props: HarnessProps) -> Element {
         data_version,
         toasts,
         language,
+        theme,
     });
 
     let history = props.history.clone();
@@ -424,6 +428,7 @@ fn back_returns_to_the_task_list() {
     detail.attachments.clear();
     detail.submission.files.clear();
     detail.submission.comment_enabled = false;
+    detail.course.group_id.clear();
     let fake = FakeTransport::ok(serde_json::to_value(detail).expect("a detail payload"));
     let (mut vdom, history, mutations) = mounted(fake);
 
@@ -446,6 +451,32 @@ fn back_returns_to_the_task_list() {
     assert_eq!(history.current_route(), "/tareas");
     let html = dioxus_ssr::render(&vdom);
     assert!(html.contains("tasks screen"), "html was {html}");
+}
+
+#[test]
+fn the_breadcrumb_links_the_course() {
+    let mut detail = graded_detail();
+    detail.course.group_id = "g1".into();
+    let fake = FakeTransport::ok(serde_json::to_value(detail).expect("a detail payload"));
+
+    let (vdom, _history, _mutations) = mounted(fake);
+    let html = dioxus_ssr::render(&vdom);
+
+    assert!(html.contains("href=\"/ramos/g1"), "html was {html}");
+}
+
+#[test]
+fn moodle_opens_only_with_an_address() {
+    let mut linked = graded_detail();
+    linked.attachments.clear();
+    linked.url = Some("https://example.test/task".into());
+    let mut plain = linked.clone();
+    plain.url = None;
+
+    common::with_locale(Language::En, || {
+        assert!(render(linked).contains(">Open in Moodle<"));
+        assert!(!render(plain).contains(">Open in Moodle<"));
+    });
 }
 
 #[test]
@@ -1049,7 +1080,10 @@ fn a_text_only_form_offers_no_upload() {
         !html.contains(&en("taskDetail.addFiles")),
         "a text-only assignment cannot upload: {html}"
     );
-    assert!(html.contains(&en("taskDetail.noFiles")), "html was {html}");
+    assert!(
+        !html.contains(&en("taskDetail.noFiles")),
+        "nor does it miss a file: {html}"
+    );
 }
 
 #[component]

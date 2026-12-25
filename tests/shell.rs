@@ -6,10 +6,10 @@ use std::str::FromStr;
 
 use contracts::{RecoveryNoticeDto, SessionState, Source};
 use dioxus::prelude::*;
-use rust_app_ui::components::shell::sync_status_key;
-use rust_app_ui::components::sidebar::is_active;
+use rust_app_ui::components::shell::sync_label;
+use rust_app_ui::components::sidebar::{footer_items, is_active, nav_items};
 use rust_app_ui::components::{
-    ConnectionBanner, LanguageSelect, RecoveryBanner, SessionBanner, SyncBadge, SyncErrorList,
+    ConnectionBanner, LanguageSelect, RecoveryBanner, SessionChip, SyncChip, SyncErrorList,
 };
 use rust_app_ui::domain::SyncState;
 use rust_app_ui::i18n::Language;
@@ -23,9 +23,20 @@ fn SyncErrorListHarness(errors: Vec<String>) -> Element {
 }
 
 #[component]
-fn SessionBannerHarness(state: Option<SessionState>, connecting: bool) -> Element {
+fn SyncChipHarness(
+    state: SyncState,
+    progress: u8,
+    #[props(default)] source: Option<Source>,
+) -> Element {
     rsx! {
-        SessionBanner { state, connecting, on_connect: |_| {} }
+        SyncChip { state, progress, source }
+    }
+}
+
+#[component]
+fn SessionChipHarness(state: Option<SessionState>, connecting: bool) -> Element {
+    rsx! {
+        SessionChip { state, connecting, on_connect: |_| {} }
     }
 }
 
@@ -93,10 +104,10 @@ fn course_detail_without_focus_round_trips() {
 }
 
 #[test]
-fn session_banner_shows_the_expired_source() {
+fn session_chip_shows_the_expired_source() {
     let html = common::with_locale(Language::En, || {
         dioxus_ssr::render_element(rsx! {
-            SessionBannerHarness { state: Some(SessionState::Expired(Source::Moodle)), connecting: false }
+            SessionChipHarness { state: Some(SessionState::Expired(Source::Moodle)), connecting: false }
         })
     });
 
@@ -106,10 +117,10 @@ fn session_banner_shows_the_expired_source() {
 }
 
 #[test]
-fn session_banner_offers_connect_without_a_session() {
+fn session_chip_offers_connect_without_a_session() {
     let html = common::with_locale(Language::En, || {
         dioxus_ssr::render_element(rsx! {
-            SessionBannerHarness { state: Some(SessionState::Disconnected), connecting: false }
+            SessionChipHarness { state: Some(SessionState::Disconnected), connecting: false }
         })
     });
 
@@ -118,10 +129,10 @@ fn session_banner_offers_connect_without_a_session() {
 }
 
 #[test]
-fn session_banner_hides_when_connected() {
+fn session_chip_hides_when_connected() {
     let html = common::with_locale(Language::En, || {
         dioxus_ssr::render_element(rsx! {
-            SessionBannerHarness { state: Some(SessionState::Connected), connecting: false }
+            SessionChipHarness { state: Some(SessionState::Connected), connecting: false }
         })
     });
 
@@ -130,9 +141,11 @@ fn session_banner_hides_when_connected() {
 }
 
 #[test]
-fn sync_badge_shows_running() {
+fn sync_chip_shows_running() {
     let html = common::with_locale(Language::En, || {
-        dioxus_ssr::render_element(rsx! { SyncBadge { state: SyncState::Running, progress: 42 } })
+        dioxus_ssr::render_element(
+            rsx! { SyncChipHarness { state: SyncState::Running, progress: 42 } },
+        )
     });
 
     assert!(html.contains("42"), "html was {html}");
@@ -140,9 +153,9 @@ fn sync_badge_shows_running() {
 }
 
 #[test]
-fn sync_badge_shows_the_idle_label() {
+fn sync_chip_shows_the_idle_label() {
     let html = common::with_locale(Language::En, || {
-        dioxus_ssr::render_element(rsx! { SyncBadge { state: SyncState::Idle, progress: 0 } })
+        dioxus_ssr::render_element(rsx! { SyncChipHarness { state: SyncState::Idle, progress: 0 } })
     });
 
     assert!(html.contains("Not synced yet"), "html was {html}");
@@ -236,33 +249,70 @@ fn the_last_update_carries_its_date_unless_it_was_today() {
 }
 
 #[test]
-fn stored_data_is_not_up_to_date_without_a_session() {
-    let key = |state, session: SessionState| sync_status_key(state, Some(&session));
+fn the_sync_chip_never_claims_the_data_is_up_to_date() {
+    let label = |state, time: Option<&str>| sync_label(state, time.map(str::to_string));
 
+    common::with_locale(Language::En, || {
+        assert_eq!(
+            label(SyncState::Ok, Some("18:23")).as_deref(),
+            Some("Updated 18:23")
+        );
+        assert_eq!(label(SyncState::Ok, None), None);
+        assert_eq!(
+            label(SyncState::Failed, Some("18:23")).as_deref(),
+            Some("Sync failed")
+        );
+        assert_eq!(
+            label(SyncState::Partial, Some("18:23")).as_deref(),
+            Some("Partial sync · Updated 18:23")
+        );
+        assert_eq!(
+            label(SyncState::Idle, None).as_deref(),
+            Some("Not synced yet")
+        );
+    });
+}
+
+#[test]
+fn a_running_sync_offers_cancel_and_an_idle_one_offers_sync() {
+    common::with_locale(Language::En, || {
+        let running = dioxus_ssr::render_element(rsx! {
+            SyncChipHarness { state: SyncState::Running, progress: 42, source: Some(Source::Moodle) }
+        });
+        assert!(running.contains("Moodle"), "html was {running}");
+        assert!(running.contains("Cancel"), "html was {running}");
+
+        let idle = dioxus_ssr::render_element(
+            rsx! { SyncChipHarness { state: SyncState::Ok, progress: 100 } },
+        );
+        assert!(idle.contains("Sync"), "html was {idle}");
+        assert!(!idle.contains("Cancel"), "html was {idle}");
+    });
+}
+
+#[test]
+fn the_rail_reaches_every_screen_once() {
+    let mut paths: Vec<String> = nav_items()
+        .iter()
+        .chain(footer_items().iter())
+        .map(|item| item.route.to_string())
+        .collect();
+    paths.sort();
+
+    // Search is the icon next to the name.
     assert_eq!(
-        key(SyncState::Ok, SessionState::Connected),
-        "shell.syncStatus.ok"
-    );
-    assert_eq!(sync_status_key(SyncState::Ok, None), "shell.syncStatus.ok");
-    assert_eq!(
-        key(SyncState::Ok, SessionState::Disconnected),
-        "session.disconnectedTitle"
-    );
-    assert_eq!(
-        key(SyncState::Ok, SessionState::Expired(Source::Moodle)),
-        "session.expiredTitle"
-    );
-    assert_eq!(
-        key(SyncState::Ok, SessionState::Partial),
-        "session.partialTitle"
-    );
-    assert_eq!(
-        key(SyncState::Running, SessionState::Disconnected),
-        "shell.syncStatus.running"
-    );
-    assert_eq!(
-        key(SyncState::Failed, SessionState::Disconnected),
-        "shell.syncStatus.failed"
+        paths,
+        [
+            "/",
+            "/ajustes",
+            "/archivo",
+            "/horario",
+            "/notas",
+            "/novedades",
+            "/ramos",
+            "/recursos",
+            "/tareas",
+        ]
     );
 }
 

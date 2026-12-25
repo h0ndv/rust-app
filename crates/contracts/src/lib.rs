@@ -263,6 +263,9 @@ pub struct TaskDetailDto {
     pub grading: Option<GradingDto>,
     pub form: Option<SubmissionFormDto>,
     pub warnings: Vec<String>,
+    /// The assignment page on Moodle.
+    #[serde(default)]
+    pub url: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

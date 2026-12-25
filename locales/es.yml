@@ -17,8 +17,6 @@ _version: 2
   es: 'Abrir'
 'common.openCourse':
   es: 'Abrir ramo'
-'common.save':
-  es: 'Guardar'
 'common.retry':
   es: 'Reintentar'
 'common.continue':
@@ -55,16 +53,10 @@ _version: 2
   es: 'Tareas y recursos que las fuentes ya no publican.'
 'archive.empty':
   es: 'Aún no hay nada archivado.'
-'archive.name':
-  es: 'Nombre'
-'archive.course':
-  es: 'Ramo'
-'archive.kind':
-  es: 'Tipo'
 'archive.archivedAt':
-  es: 'Archivado'
+  es: 'Archivado: %{date}'
 'archive.kinds.task':
-  es: 'Tarea'
+  es: 'Actividad'
 'archive.kinds.resource':
   es: 'Recurso'
 'shell.navigation':
@@ -73,16 +65,18 @@ _version: 2
   es: 'Expandir barra lateral'
 'shell.collapse':
   es: 'Contraer barra lateral'
-'shell.account':
-  es: 'Cuenta'
+'shell.back':
+  es: 'Atrás'
+'shell.forward':
+  es: 'Adelante'
+'shell.toggleTheme':
+  es: 'Cambiar entre claro y oscuro'
 'shell.sync':
   es: 'Sincronizar'
-'shell.syncing':
-  es: 'Sincronizando'
 'shell.notSynced':
   es: 'Sin sincronizar'
 'shell.lastUpdate':
-  es: 'Última actualización: %{time}'
+  es: 'Actualizado %{time}'
 'shell.syncStatus.ok':
   es: 'Al día'
 'shell.syncStatus.partial':
@@ -168,7 +162,7 @@ _version: 2
 'home.title':
   es: 'Inicio'
 'home.subtitle':
-  es: 'Qué tienes pendiente y qué viene.'
+  es: 'Qué tienes que entregar y qué viene.'
 'home.empty':
   es: 'Todavía no hay datos. Sincroniza para traer los ramos y las tareas.'
 'home.toSubmit':
@@ -181,12 +175,8 @@ _version: 2
   es: '%{count} más en Tareas'
 'home.moreToSubmit.other':
   es: '%{count} más en Tareas'
-'home.agenda':
-  es: 'La semana'
 'home.today':
   es: 'Hoy'
-'home.tomorrow':
-  es: 'Mañana'
 'home.overdue':
   es: 'Atrasadas'
 'home.overdueCount':
@@ -202,11 +192,9 @@ _version: 2
 'courses.title':
   es: 'Ramos'
 'courses.subtitle':
-  es: 'Todas las secciones, tengan o no aula virtual.'
+  es: 'Lo que queda en cada uno y cuándo vence.'
 'courses.empty':
   es: 'Todavía no hay ramos sincronizados.'
-'courses.section':
-  es: 'Sección'
 'courses.pending':
   es: '%{count} por entregar'
 'courses.pending.one':
@@ -214,29 +202,17 @@ _version: 2
 'courses.pending.other':
   es: '%{count} por entregar'
 'courses.nextDue':
-  es: 'Próxima entrega: %{date}'
-'courses.viewDetail':
-  es: 'Ver detalle'
+  es: 'Próxima: %{date}'
 'courseDetail.fallback':
   es: 'Ramo'
-'courseDetail.back':
-  es: 'Volver'
-'courseDetail.sections':
-  es: 'Secciones'
-'courseDetail.noSection':
-  es: 'Sin sección'
 'courseDetail.tasks':
   es: 'Tareas'
 'courseDetail.noTasks':
   es: 'Sin tareas registradas.'
-'courseDetail.otherTasks':
-  es: 'Otras tareas'
 'courseDetail.resources':
   es: 'Recursos'
 'courseDetail.noResources':
   es: 'Sin recursos.'
-'courseDetail.preview':
-  es: 'Vista previa'
 'courseDetail.grades':
   es: 'Notas'
 'courseDetail.noGrades':
@@ -251,16 +227,8 @@ _version: 2
   es: 'Puntaje'
 'courseDetail.components.grade':
   es: 'Calificación'
-'courseDetail.components.percentage':
-  es: 'Porcentaje'
-'courseDetail.components.stage':
-  es: 'Etapa'
 'courseDetail.components.mustPass':
   es: 'Debe aprobar'
-'courseDetail.components.stageFinal':
-  es: 'Final'
-'courseDetail.components.stageMidterm':
-  es: 'Parcial'
 'courseDetail.components.empty':
   es: 'Banner no ha publicado componentes de nota para este ramo.'
 'courseDetail.schedule':
@@ -301,10 +269,6 @@ _version: 2
   es: 'Tarea'
 'taskDetail.noDetail':
   es: 'No hay detalle para esta actividad.'
-'taskDetail.viewDetail':
-  es: 'Ver detalle'
-'taskDetail.back':
-  es: 'Volver'
 'taskDetail.openInMoodle':
   es: 'Abrir en Moodle'
 'taskDetail.description':
@@ -455,20 +419,14 @@ _version: 2
   es: 'Total Moodle'
 'grades.notPublishedYet':
   es: 'Sin publicar todavía.'
-'grades.course':
-  es: 'Ramo'
-'grades.grade':
-  es: 'Nota'
 'grades.finalGrade':
   es: 'Nota final'
-'grades.total':
-  es: 'Total'
 'grades.termGpa':
   es: 'GPA del periodo: %{value}'
 'schedule.title':
   es: 'Horario'
 'schedule.subtitle':
-  es: 'La semana tal como la entrega Ellucian.'
+  es: 'Tus clases de la semana.'
 'schedule.empty':
   es: 'Todavía no hay horario sincronizado.'
 'schedule.noClasses':
@@ -514,7 +472,7 @@ _version: 2
 'search.filter.all':
   es: 'Todo'
 'search.filter.tasks':
-  es: 'Tareas'
+  es: 'Actividades'
 'search.filter.resources':
   es: 'Recursos'
 'search.filter.announcements':
@@ -528,11 +486,11 @@ _version: 2
 'settings.language':
   es: 'Idioma'
 'settings.syncInterval':
-  es: 'Intervalo de sincronización (minutos)'
+  es: 'Sincronizar automáticamente'
 'settings.archiveRetention':
-  es: 'Conservar archivados (días)'
+  es: 'Conservar archivados'
 'settings.archiveRetentionHint':
-  es: '0 los conserva para siempre, incluidas las copias descargadas.'
+  es: 'Después se borran, incluidas las copias descargadas.'
 'settings.downloadsDir':
   es: 'Carpeta de descargas'
 'settings.openDownloadsFolder':
@@ -549,10 +507,6 @@ _version: 2
   es: 'Avisar de vencimientos'
 'settings.notificationsDenied':
   es: 'El sistema bloqueó las notificaciones.'
-'settings.save':
-  es: 'Guardar'
-'settings.saved':
-  es: 'Ajustes guardados.'
 'settings.saveFailed':
   es: 'No se pudieron guardar los ajustes.'
 'settings.exportTitle':
@@ -562,7 +516,7 @@ _version: 2
 'settings.exportButton':
   es: 'Exportar datos'
 'settings.exported':
-  es: 'Exportación guardada en %{path}'
+  es: 'Exportación guardada'
 'settings.exportFailed':
   es: 'No se pudieron exportar los datos.'
 'settings.calendarTitle':
@@ -572,13 +526,9 @@ _version: 2
 'settings.calendarButton':
   es: 'Exportar calendario'
 'settings.calendarExported':
-  es: 'Calendario guardado en %{path}'
+  es: 'Calendario guardado'
 'settings.calendarFailed':
   es: 'No se pudo escribir el calendario.'
-'settings.sourcesTitle':
-  es: 'Estado de las fuentes'
-'settings.sourcesBody':
-  es: 'Se comprueba al inicio de cada sincronización.'
 'settings.sourcesEmpty':
   es: 'Ejecuta una sincronización para comprobar las tres fuentes.'
 'settings.sourceOk':
@@ -606,29 +556,21 @@ _version: 2
 'settings.resetButton':
   es: 'Empezar de nuevo'
 'settings.resetConfirm':
-  es: 'Se borrarán los datos locales y la sesión. ¿Continuar?'
+  es: 'Sí, empezar de nuevo'
 'settings.resetFailed':
   es: 'No se pudo reiniciar.'
 'settings.clearTitle':
   es: 'Datos locales'
 'settings.clearBody':
   es: 'Borra ramos, tareas, recursos y notas de este computador. El perfil de sesión no se toca.'
-'settings.clearButton':
-  es: 'Borrar datos'
-'settings.clearConfirm':
-  es: 'Se borran los datos locales. ¿Continuar?'
 'settings.cleared':
-  es: '%{count} filas borradas.'
+  es: '%{count} registros borrados.'
 'settings.cleared.one':
-  es: '%{count} fila borrada.'
+  es: '%{count} registro borrado.'
 'settings.cleared.other':
-  es: '%{count} filas borradas.'
+  es: '%{count} registros borrados.'
 'settings.clearFailed':
   es: 'No se pudieron borrar los datos locales.'
-'settings.clearDownloadsButton':
-  es: 'Borrar archivos descargados'
-'settings.clearDownloadsConfirm':
-  es: 'Se borran los archivos descargados del disco. El catálogo local queda. ¿Continuar?'
 'settings.downloadsCleared.one':
   es: '%{count} archivo borrado.'
 'settings.downloadsCleared.other':
@@ -731,3 +673,89 @@ _version: 2
   es: 'La entrega se envió pero Moodle no la confirmó. Revisa la tarea.'
 'errors.submission.unknown':
   es: 'La entrega no se pudo completar.'
+'resources.count.one':
+  es: '%{count} archivo'
+'resources.count.other':
+  es: '%{count} archivos'
+'taskDetail.breadcrumb':
+  es: 'Estás en'
+'taskDetail.reviewHint':
+  es: 'Puedes revisar todo antes de enviarlo.'
+'settings.general':
+  es: 'General'
+'settings.notificationsHint':
+  es: 'Después de cada sincronización, cuántas tareas están atrasadas o por vencer.'
+'settings.filesTitle':
+  es: 'Archivos y exportaciones'
+'settings.change':
+  es: 'Cambiar'
+'settings.changeDownloadsFolder':
+  es: 'Cambiar carpeta de descargas'
+'settings.days.one':
+  es: '%{count} día'
+'settings.days.other':
+  es: '%{count} días'
+'settings.forever':
+  es: 'Siempre'
+'settings.syncTitle':
+  es: 'Sincronización'
+'settings.syncIntervalHint':
+  es: 'Mientras la app esté abierta y haya sesión.'
+'settings.everyMinutes.one':
+  es: 'Cada minuto'
+'settings.everyMinutes.other':
+  es: 'Cada %{count} minutos'
+'settings.everyHours.one':
+  es: 'Cada hora'
+'settings.everyHours.other':
+  es: 'Cada %{count} horas'
+'settings.deleteTitle':
+  es: 'Borrar'
+'settings.delete':
+  es: 'Borrar'
+'settings.deleteConfirm':
+  es: 'Sí, borrar'
+'settings.clearDownloadsTitle':
+  es: 'Archivos descargados'
+'settings.clearDownloadsBody':
+  es: 'Borra las copias de este computador. La lista de recursos queda.'
+'courseDetail.parts':
+  es: 'Partes del ramo'
+'courseDetail.contents':
+  es: 'Contenidos'
+'courseDetail.noContents':
+  es: 'Sin contenidos en el aula virtual.'
+'courseDetail.otherContents':
+  es: 'Otros contenidos'
+'courseDetail.downloadAll':
+  es: 'Descargar todo'
+'activityTypes.url':
+  es: 'Enlace'
+'activityTypes.page':
+  es: 'Página'
+'grades.finalPending':
+  es: 'Nota final sin publicar'
+'news.markAll':
+  es: 'Marcar todo como leído'
+'news.markAllConfirm':
+  es: 'Sí, marcar todo'
+'news.emptyFilter':
+  es: 'Sin novedades de este tipo.'
+'activityTypes.folder':
+  es: 'Carpeta'
+'activityTypes.feedback':
+  es: 'Encuesta'
+'grades.points':
+  es: '%{points} puntos'
+'grades.finalsPending':
+  es: 'Notas finales sin publicar'
+'sources.moodle':
+  es: 'Tareas, contenidos, recursos y anuncios'
+'sources.ellucian':
+  es: 'Ramos y horario'
+'sources.banner':
+  es: 'Notas oficiales'
+'taskDetail.addSubmission':
+  es: 'Hacer entrega'
+'taskDetail.statementNeeded':
+  es: 'Acepta la declaración para continuar.'

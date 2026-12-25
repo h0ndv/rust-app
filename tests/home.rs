@@ -61,7 +61,7 @@ fn agenda_day(
 }
 
 #[test]
-fn the_agenda_labels_today_and_tomorrow() {
+fn only_the_classes_of_today_are_listed() {
     let dashboard = DashboardDto {
         agenda: vec![
             agenda_day(
@@ -73,28 +73,64 @@ fn the_agenda_labels_today_and_tomorrow() {
             agenda_day(
                 "2026-11-27",
                 5,
+                vec![event("c2", "Fisica", "08:30", "09:50", None)],
                 Vec::new(),
-                vec![task("t2", "Essay 2", Some(1_795_521_600))],
             ),
-            agenda_day("2026-11-28", 6, Vec::new(), Vec::new()),
         ],
         ..Default::default()
     };
 
     let html = common::with_locale(Language::En, || render(dashboard));
 
-    assert!(html.contains("Week ahead"), "html was {html}");
-    assert!(html.contains("Today · Nov 26"), "html was {html}");
-    assert!(html.contains("Tomorrow · Nov 27"), "html was {html}");
+    assert!(html.contains(">Today<"), "html was {html}");
+    assert!(html.contains("Thursday · Nov 26"), "html was {html}");
     assert!(html.contains("Calculo"), "html was {html}");
-    assert!(html.contains("08:30 - 09:50"), "html was {html}");
+    assert!(html.contains("08:30 – 09:50"), "html was {html}");
     assert!(html.contains("B-12"), "html was {html}");
-    assert!(html.contains("Lab 1"), "html was {html}");
-    assert!(html.contains("Essay 2"), "html was {html}");
-    assert!(
-        !html.contains("Nov 28"),
-        "a day without items stays hidden: {html}"
-    );
+    assert!(!html.contains("Fisica"), "html was {html}");
+}
+
+#[test]
+fn a_day_without_classes_says_so() {
+    let dashboard = DashboardDto {
+        agenda: vec![
+            agenda_day("2026-11-26", 4, Vec::new(), Vec::new()),
+            agenda_day(
+                "2026-11-27",
+                5,
+                vec![event("c2", "Fisica", "08:30", "09:50", None)],
+                Vec::new(),
+            ),
+        ],
+        ..Default::default()
+    };
+
+    let html = common::with_locale(Language::En, || render(dashboard));
+
+    assert!(html.contains("No classes"), "html was {html}");
+}
+
+#[test]
+fn the_blocks_of_one_class_are_one_row() {
+    let dashboard = DashboardDto {
+        agenda: vec![agenda_day(
+            "2026-11-26",
+            4,
+            vec![
+                event("a", "Calculo", "18:40", "19:20", Some("B-12")),
+                event("b", "Calculo", "19:20", "20:00", Some("B-12")),
+                event("c", "Fisica", "20:10", "21:30", Some("B-12")),
+            ],
+            Vec::new(),
+        )],
+        ..Default::default()
+    };
+
+    let html = common::with_locale(Language::En, || render(dashboard));
+
+    assert!(html.contains("18:40 – 20:00"), "html was {html}");
+    assert!(html.contains("20:10 – 21:30"), "html was {html}");
+    assert_eq!(html.matches(">Calculo<").count(), 1, "html was {html}");
 }
 
 #[test]
@@ -106,7 +142,7 @@ fn an_empty_agenda_hides_the_section() {
 
     let html = common::with_locale(Language::En, || render(dashboard));
 
-    assert!(!html.contains("Week ahead"), "html was {html}");
+    assert!(!html.contains(">Today<"), "html was {html}");
     assert!(html.contains("No data yet"), "html was {html}");
 }
 
@@ -118,7 +154,7 @@ fn an_empty_dashboard_shows_the_empty_note() {
         html.contains("No data yet. Sync to bring your courses and tasks."),
         "html was {html}"
     );
-    for heading in ["To hand in", "Overdue", "Week ahead", "New resources"] {
+    for heading in ["To hand in", "Overdue", "Today", "New resources"] {
         assert!(!html.contains(heading), "{heading} in {html}");
     }
 }
@@ -143,9 +179,9 @@ fn work_to_hand_in_comes_before_everything_else() {
     let positions = [
         "To hand in",
         "Essay 2",
+        "Today",
         "Overdue",
         "Lab 1",
-        "Week ahead",
         "New resources",
     ]
     .map(|needle| {
@@ -170,7 +206,7 @@ fn nothing_to_hand_in_is_said_and_empty_sections_stay_hidden() {
     assert!(html.contains("Nothing coming due."), "html was {html}");
     assert!(html.contains("New resources"), "html was {html}");
     assert!(!html.contains("Overdue"), "html was {html}");
-    assert!(!html.contains("Week ahead"), "html was {html}");
+    assert!(!html.contains(">Today<"), "html was {html}");
 }
 
 #[test]
@@ -182,7 +218,8 @@ fn an_undated_task_is_still_work_to_hand_in() {
 
     let html = common::with_locale(Language::En, || render(dashboard));
 
-    assert!(html.contains("Data Mining · No date"), "html was {html}");
+    assert!(html.contains("Data Mining"), "html was {html}");
+    assert!(html.contains("No date"), "html was {html}");
 }
 
 #[test]
@@ -244,11 +281,7 @@ fn task_rows_show_the_title_course_and_date() {
 
     assert!(html.contains("Lab 1"), "html was {html}");
     assert!(html.contains("Essay 2"), "html was {html}");
-    assert_eq!(
-        html.matches("Data Mining · Nov 24, 12:00").count(),
-        2,
-        "html was {html}"
-    );
+    assert_eq!(html.matches("Nov 24, 12:00").count(), 2, "html was {html}");
 }
 
 #[test]
@@ -270,8 +303,8 @@ fn class_rows_show_time_and_room_only_when_present() {
 
     assert!(html.contains("Calculo"), "html was {html}");
     assert!(html.contains("Fisica"), "html was {html}");
-    assert!(html.contains("08:30 - 09:50"), "html was {html}");
-    assert!(html.contains("10:00 - 11:20"), "html was {html}");
+    assert!(html.contains("08:30 – 09:50"), "html was {html}");
+    assert!(html.contains("10:00 – 11:20"), "html was {html}");
     assert_eq!(html.matches("B-12").count(), 1, "html was {html}");
     assert!(!html.contains("None"), "html was {html}");
 }

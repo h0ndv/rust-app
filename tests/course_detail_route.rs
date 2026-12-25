@@ -77,6 +77,7 @@ fn harness(props: HarnessProps) -> Element {
     let session = use_signal(|| None::<SessionState>);
     let data_version = use_signal(|| 0u64);
     let language = use_signal(|| Language::En);
+    let theme = use_signal(Default::default);
     use_context_provider(|| AppContext {
         api,
         sync,
@@ -84,6 +85,7 @@ fn harness(props: HarnessProps) -> Element {
         data_version,
         toasts,
         language,
+        theme,
     });
 
     let history = props.history.clone();
@@ -96,9 +98,11 @@ fn harness(props: HarnessProps) -> Element {
     }
 }
 
+/// Keeps the element behind the last link to the course list: the loaded course
+/// replaces the header of the loading one.
 #[derive(Default)]
 struct Mutations {
-    clicks: Vec<ElementId>,
+    courses_link: Option<ElementId>,
 }
 
 impl WriteMutations for Mutations {
@@ -113,18 +117,17 @@ impl WriteMutations for Mutations {
     fn insert_nodes_before(&mut self, _id: ElementId, _m: usize) {}
     fn set_attribute(
         &mut self,
-        _name: &'static str,
+        name: &'static str,
         _ns: Option<&'static str>,
-        _value: &AttributeValue,
-        _id: ElementId,
+        value: &AttributeValue,
+        id: ElementId,
     ) {
-    }
-    fn set_node_text(&mut self, _value: &str, _id: ElementId) {}
-    fn create_event_listener(&mut self, name: &'static str, id: ElementId) {
-        if name == "click" {
-            self.clicks.push(id);
+        if name == "href" && matches!(value, AttributeValue::Text(href) if href == "/ramos") {
+            self.courses_link = Some(id);
         }
     }
+    fn set_node_text(&mut self, _value: &str, _id: ElementId) {}
+    fn create_event_listener(&mut self, _name: &'static str, _id: ElementId) {}
     fn remove_event_listener(&mut self, _name: &'static str, _id: ElementId) {}
     fn remove_node(&mut self, _id: ElementId) {}
     fn push_root(&mut self, _id: ElementId) {}
@@ -165,19 +168,19 @@ fn the_route_group_reaches_the_fetch() {
 }
 
 #[test]
-fn back_returns_to_the_previous_route() {
+fn the_path_above_the_title_returns_to_the_courses() {
     let fake = FakeTransport::ok(serde_json::to_value(detail()).expect("a detail payload"));
     let (mut vdom, history, mutations) = mounted(fake);
 
     assert_eq!(history.current_route(), "/ramos/g1?");
-    let back = mutations.clicks.first().copied().expect("a click listener");
+    let courses = mutations.courses_link.expect("a link to the courses");
 
     static CONVERTER: std::sync::Once = std::sync::Once::new();
     CONVERTER.call_once(|| set_event_converter(Box::new(SerializedHtmlEventConverter)));
 
     let data = PlatformEventData::new(Box::new(SerializedMouseData::default()));
     let runtime = vdom.runtime();
-    runtime.handle_event("click", Event::<dyn Any>::new(Rc::new(data), true), back);
+    runtime.handle_event("click", Event::<dyn Any>::new(Rc::new(data), true), courses);
     vdom.render_immediate(&mut NoOpMutations);
 
     assert_eq!(history.current_route(), "/ramos");

@@ -8,7 +8,10 @@ use common::FakeTransport;
 use contracts::NewsItemDto;
 use dioxus::prelude::*;
 use rust_app_ui::api::Api;
-use rust_app_ui::features::news::{NewsItemBody, NewsView, mark_read, news_date, news_link};
+use rust_app_ui::features::news::{
+    NewsItemBody, NewsView, mark_all_read, mark_read, news_date, news_link, open_item,
+};
+use rust_app_ui::features::search::SearchFilter;
 use rust_app_ui::i18n::Language;
 use serde_json::{Value, json};
 
@@ -88,6 +91,40 @@ fn activities_link_with_focus() {
 }
 
 #[test]
+fn an_assignment_links_to_its_own_screen() {
+    let mut item = loose(activity());
+    item.id = "assign:7".into();
+
+    assert!(news_link(&item).starts_with("/tareas/"));
+}
+
+#[tokio::test]
+async fn opening_an_item_reads_it() {
+    let fake = FakeTransport::ok(Value::Null);
+    let api = Api::new(Rc::new(fake.clone()));
+    let toasts = common::FakeToasts::default();
+    let mut item = announcement();
+    item.url = Some("https://example.test/discuss.php?d=1".into());
+
+    assert!(open_item(&api, &toasts, &item).await);
+    let commands = fake.calls().into_iter().map(|(command, _)| command);
+    assert_eq!(commands.collect::<Vec<_>>(), ["open_in_app", "acknowledge"]);
+}
+
+#[tokio::test]
+async fn an_item_that_did_not_open_stays_unread() {
+    let fake = FakeTransport::err(json!({ "kind": "network", "message": "offline" }));
+    let api = Api::new(Rc::new(fake.clone()));
+    let toasts = common::FakeToasts::default();
+    let mut item = announcement();
+    item.url = Some("https://example.test/discuss.php?d=1".into());
+
+    assert!(!open_item(&api, &toasts, &item).await);
+    assert_eq!(fake.calls().len(), 1);
+    assert_eq!(toasts.items().len(), 1);
+}
+
+#[test]
 fn an_item_without_a_course_links_to_the_course_list() {
     assert_eq!(news_link(&loose(announcement())), "/ramos");
 }
@@ -96,7 +133,7 @@ fn an_item_without_a_course_links_to_the_course_list() {
 fn the_item_shows_the_kind_badge_title_course_body_and_action() {
     let html = common::with_locale(Language::En, || render_body(activity(), false));
 
-    assert!(html.contains(">Activity<"), "html was {html}");
+    assert!(html.contains("Activity · Course<"), "html was {html}");
     assert!(html.contains("Lab 1"), "html was {html}");
     assert!(html.contains("Course"), "html was {html}");
     assert!(html.contains("Body"), "html was {html}");
@@ -121,10 +158,7 @@ fn the_course_and_the_body_only_show_when_present() {
 
     let html = common::with_locale(Language::En, || render_body(empty, false));
 
-    assert!(
-        !html.contains("text-xs text-muted-foreground"),
-        "html was {html}"
-    );
+    assert!(html.contains(">Activity<"), "only the kind is left: {html}");
 }
 
 #[test]
@@ -134,7 +168,7 @@ fn an_unknown_kind_falls_back_to_other() {
 
     let html = common::with_locale(Language::En, || render_body(strange, false));
 
-    assert!(html.contains(">Other<"), "html was {html}");
+    assert!(html.contains("Other · Course<"), "html was {html}");
 }
 
 #[test]
@@ -183,7 +217,7 @@ fn an_empty_list_shows_the_empty_note() {
 fn the_copy_follows_the_locale() {
     let html = common::with_locale(Language::Es, || render_body(file(), false));
 
-    assert!(html.contains(">Archivo<"), "html was {html}");
+    assert!(html.contains("Archivo · Course<"), "html was {html}");
     assert!(html.contains("Marcar como leído"), "html was {html}");
 }
 
@@ -242,4 +276,50 @@ fn the_date_of_an_activity_reads_as_its_deadline() {
         assert_eq!(dated(activity()).as_deref(), Some("Due Nov 24, 12:00"));
         assert_eq!(news_date(&file()), None);
     });
+}
+
+#[test]
+fn the_filters_count_the_items_and_keep_one_kind() {
+    let html = common::with_locale(Language::En, || {
+        dioxus_ssr::render_element(rsx! {
+            FilterHarness { items: vec![loose(announcement()), loose(file())] }
+        })
+    });
+
+    assert!(html.contains("Guia"), "html was {html}");
+    assert!(!html.contains(">Announcement<"), "html was {html}");
+    assert_eq!(html.matches(">2</span>").count(), 1, "html was {html}");
+    assert_eq!(html.matches(">1</span>").count(), 2, "html was {html}");
+}
+
+#[component]
+fn FilterHarness(items: Vec<NewsItemDto>) -> Element {
+    rsx! {
+        NewsView { items, filter: SearchFilter::Resources, on_acknowledge: |_| {} }
+    }
+}
+
+#[tokio::test]
+async fn marking_everything_follows_the_filter() {
+    let fake = FakeTransport::ok(json!(3));
+    let api = Api::new(Rc::new(fake.clone()));
+    let toasts = common::FakeToasts::default();
+
+    assert!(mark_all_read(&api, &toasts, SearchFilter::All).await);
+    assert_eq!(fake.last_command(), "acknowledge_all");
+    assert_eq!(fake.last_args(), json!({ "kind": null }));
+
+    assert!(mark_all_read(&api, &toasts, SearchFilter::Announcements).await);
+    assert_eq!(fake.last_args(), json!({ "kind": "announcement" }));
+    assert!(toasts.items().is_empty());
+}
+
+#[tokio::test]
+async fn a_failed_mark_all_says_so() {
+    let fake = FakeTransport::err(json!({ "kind": "internal", "message": "locked" }));
+    let api = Api::new(Rc::new(fake));
+    let toasts = common::FakeToasts::default();
+
+    assert!(!mark_all_read(&api, &toasts, SearchFilter::All).await);
+    assert_eq!(toasts.items().len(), 1);
 }

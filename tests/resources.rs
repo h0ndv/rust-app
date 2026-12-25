@@ -74,6 +74,20 @@ fn groups_by_course_and_shows_download_state() {
 }
 
 #[test]
+fn numbered_files_follow_their_number() {
+    let html = common::with_locale(Language::En, || {
+        render(vec![
+            file("Clase 10", Some("Course")),
+            file("Clase 2", Some("Course")),
+        ])
+    });
+
+    let second = html.find(">Clase 2<").expect("the second class");
+    let tenth = html.find(">Clase 10<").expect("the tenth class");
+    assert!(second < tenth, "html was {html}");
+}
+
+#[test]
 fn groups_keep_the_first_seen_order() {
     let html = common::with_locale(Language::En, || {
         render(vec![
@@ -134,7 +148,7 @@ fn only_pending_files_offer_a_download_button() {
 }
 
 #[test]
-fn every_row_offers_open() {
+fn every_title_opens_the_file_in_moodle() {
     let html = common::with_locale(Language::En, || {
         render(vec![
             file("a", Some("Course A")),
@@ -142,7 +156,12 @@ fn every_row_offers_open() {
         ])
     });
 
-    assert_eq!(html.matches(">Open<").count(), 2, "html was {html}");
+    assert_eq!(
+        html.matches("title=\"Open in Moodle\"").count(),
+        2,
+        "html was {html}"
+    );
+    assert!(html.contains("2 files"), "html was {html}");
 }
 
 #[test]
@@ -361,7 +380,7 @@ fn sections_of_a_course_stay_apart_under_the_short_name() {
     });
 
     assert_eq!(html.matches("<h3").count(), 2, "html was {html}");
-    assert!(html.contains(">XOZ<"), "html was {html}");
-    assert!(html.contains(">XWC<"), "html was {html}");
+    assert!(html.contains(">Pentesting · XOZ<"), "html was {html}");
+    assert!(html.contains(">Pentesting · XWC<"), "html was {html}");
     assert!(!html.contains("Semestre"), "html was {html}");
 }

@@ -747,6 +747,11 @@ pub async fn acknowledge(state: State<'_, AppState>, kind: NewsKind, id: String)
     crate::sync::acknowledge(&state.pool, kind.as_str(), &id).await
 }
 
+#[tauri::command]
+pub async fn acknowledge_all(state: State<'_, AppState>, kind: Option<NewsKind>) -> Cmd<u64> {
+    crate::sync::acknowledge_all(&state.pool, kind.map(NewsKind::as_str)).await
+}
+
 #[derive(FromRow)]
 struct SearchRow {
     kind: String,
@@ -807,6 +812,11 @@ pub async fn search_hits(pool: &sqlx::SqlitePool, cleaned: &str) -> Cmd<Vec<Sear
          LEFT JOIN courses c
            ON c.id = COALESCE(a.course_id, f.course_id, an.course_id)
          WHERE search_index MATCH ?
+           -- Moodle's page of a file repeats the file under the same name.
+           AND NOT (a.modtype IS 'resource' AND EXISTS (
+             SELECT 1 FROM files twin
+             WHERE twin.course_id = a.course_id AND twin.name = a.name
+               AND twin.archived_at IS NULL))
          ORDER BY bm25(search_index, 0.0, 0.0, 10.0, 1.0), search_index.title
          LIMIT 50",
     )
@@ -829,8 +839,14 @@ pub async fn search_hits(pool: &sqlx::SqlitePool, cleaned: &str) -> Cmd<Vec<Sear
         .collect())
 }
 
+/// `remember` keeps the query among the recent ones. The interface searches
+/// while the user types, and those half words are not worth keeping.
 #[tauri::command]
-pub async fn search(state: State<'_, AppState>, query: String) -> Cmd<SearchResultsDto> {
+pub async fn search(
+    state: State<'_, AppState>,
+    query: String,
+    remember: bool,
+) -> Cmd<SearchResultsDto> {
     let cleaned: String = query
         .chars()
         .filter(|character| character.is_alphanumeric() || character.is_whitespace())
@@ -847,10 +863,11 @@ pub async fn search(state: State<'_, AppState>, query: String) -> Cmd<SearchResu
 
     let items = search_hits(&state.pool, cleaned).await?;
 
-    if let Err(error) = state
-        .repo
-        .remember_search(cleaned, &Utc::now().to_rfc3339())
-        .await
+    if remember
+        && let Err(error) = state
+            .repo
+            .remember_search(cleaned, &Utc::now().to_rfc3339())
+            .await
     {
         tracing::warn!(%error, "could not remember the search");
     }
@@ -1063,9 +1080,30 @@ pub async fn set_language(state: State<'_, AppState>, language: String) -> Cmd<(
     upsert_setting(&state.pool, "language", &language).await
 }
 
+fn normalize_theme(theme: &str) -> &'static str {
+    match theme {
+        "light" => "light",
+        "dark" => "dark",
+        _ => "system",
+    }
+}
+
+#[tauri::command]
+pub async fn set_theme(state: State<'_, AppState>, theme: String) -> Cmd<()> {
+    upsert_setting(&state.pool, "theme", normalize_theme(&theme)).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_known_themes_are_stored() {
+        assert_eq!(normalize_theme("light"), "light");
+        assert_eq!(normalize_theme("dark"), "dark");
+        assert_eq!(normalize_theme("system"), "system");
+        assert_eq!(normalize_theme("nonsense"), "system");
+    }
 
     #[test]
     fn task_row_keeps_the_course_section() {

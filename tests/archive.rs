@@ -9,7 +9,7 @@ use dioxus::core::NoOpMutations;
 use dioxus::prelude::*;
 use rust_app_ui::api::Api;
 use rust_app_ui::components::ToastStore;
-use rust_app_ui::features::archive::{ArchiveScreen, ArchiveView};
+use rust_app_ui::features::archive::{ArchiveScreen, ArchiveTab, ArchiveView};
 use rust_app_ui::i18n::Language;
 use rust_app_ui::state::{AppContext, SyncView};
 use rust_app_ui::transport::Transport;
@@ -26,6 +26,13 @@ fn entry(id: &str, kind: &str, name: &str, archived_at: &str) -> ArchiveEntryDto
     }
 }
 
+#[component]
+fn ViewHarness(entries: Vec<ArchiveEntryDto>, #[props(default)] tab: ArchiveTab) -> Element {
+    rsx! {
+        ArchiveView { entries, tab, on_tab: |_| {}, on_open: |_| {} }
+    }
+}
+
 #[test]
 fn the_archive_lists_tasks_and_resources_with_their_date() {
     let entries = vec![
@@ -35,7 +42,7 @@ fn the_archive_lists_tasks_and_resources_with_their_date() {
 
     let html = common::with_locale(Language::En, || {
         dioxus_ssr::render_element(rsx! {
-            ArchiveView { entries }
+            ViewHarness { entries }
         })
     });
 
@@ -43,16 +50,37 @@ fn the_archive_lists_tasks_and_resources_with_their_date() {
     assert!(html.contains("Taller 1"), "html was {html}");
     assert!(html.contains("Mineria de Datos"), "html was {html}");
     assert!(html.contains("Resource"), "html was {html}");
-    assert!(html.contains("Task"), "html was {html}");
+    assert!(html.contains("Activity"), "html was {html}");
     assert!(html.contains("Nov 25"), "html was {html}");
-    assert!(html.contains("<th scope=\"col\""), "html was {html}");
+    assert_eq!(
+        html.matches("title=\"Open in Moodle\"").count(),
+        2,
+        "each row opens its original: {html}"
+    );
+}
+
+#[test]
+fn a_tab_keeps_only_its_kind() {
+    let entries = vec![
+        entry("f1", "resource", "Guia.pdf", "2026-11-25T10:00:00Z"),
+        entry("a1", "task", "Taller 1", "2026-11-20T10:00:00Z"),
+    ];
+
+    let html = common::with_locale(Language::En, || {
+        dioxus_ssr::render_element(rsx! {
+            ViewHarness { entries, tab: ArchiveTab::Tasks }
+        })
+    });
+
+    assert!(html.contains("Taller 1"), "html was {html}");
+    assert!(!html.contains("Guia.pdf"), "html was {html}");
 }
 
 #[test]
 fn an_empty_archive_shows_the_empty_state() {
     let html = common::with_locale(Language::En, || {
         dioxus_ssr::render_element(rsx! {
-            ArchiveView { entries: Vec::new() }
+            ViewHarness { entries: Vec::new() }
         })
     });
 
@@ -78,6 +106,7 @@ fn screen(props: ScreenProps) -> Element {
     let session = use_signal(|| None::<contracts::SessionState>);
     let data_version = use_signal(|| 0u64);
     let language = use_signal(|| Language::En);
+    let theme = use_signal(Default::default);
     use_context_provider(|| AppContext {
         api,
         sync,
@@ -85,6 +114,7 @@ fn screen(props: ScreenProps) -> Element {
         data_version,
         toasts,
         language,
+        theme,
     });
 
     rsx! {

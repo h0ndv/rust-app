@@ -5,11 +5,12 @@ use contracts::{SessionState, Source, SyncRun, SyncRunDto, SyncStatus, SyncStatu
 use dioxus::prelude::*;
 
 use crate::api::Api;
-use crate::components::ToastStore;
+use crate::components::{Toast, ToastKind, ToastSink, ToastStore};
 use crate::domain::SyncState;
 use crate::events::{on_session_changed, on_sync_finished, on_sync_progress};
-use crate::i18n::Language;
+use crate::i18n::{Language, t};
 use crate::notifications::{ensure_notification_permission, should_notify};
+use crate::theme::{ThemePreference, is_dark, set_theme};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SyncView {
@@ -29,6 +30,7 @@ pub struct AppContext {
     pub data_version: Signal<u64>,
     pub toasts: ToastStore,
     pub language: Signal<Language>,
+    pub theme: Signal<ThemePreference>,
 }
 
 impl AppContext {
@@ -37,6 +39,48 @@ impl AppContext {
 
         let mut signal = self.language;
         signal.set(language);
+    }
+
+    /// Swaps light and dark from what is on screen, so a preference that
+    /// follows the system also changes at the first click.
+    pub fn toggle_theme(&self) {
+        let previous = *self.theme.peek();
+        let next = if is_dark() {
+            ThemePreference::Light
+        } else {
+            ThemePreference::Dark
+        };
+        self.show_theme(next);
+
+        let app = self.clone();
+        spawn_future(async move { app.keep_theme(previous, next).await });
+    }
+
+    fn show_theme(&self, theme: ThemePreference) {
+        let mut signal = self.theme;
+        signal.set(theme);
+        set_theme(theme.as_str(), &self.api);
+    }
+
+    /// Stores a theme already on screen, and undoes it when it cannot be saved
+    /// and nothing changed it since.
+    pub async fn keep_theme(&self, previous: ThemePreference, next: ThemePreference) {
+        if self.api.set_theme(next.as_str()).await.is_ok() {
+            return;
+        }
+
+        if *self.theme.peek() == next {
+            self.show_theme(previous);
+        }
+        self.toasts
+            .push(Toast::new(ToastKind::Error, t("settings.saveFailed")));
+    }
+
+    /// Makes every screen read its data again.
+    pub fn data_changed(&self) {
+        let mut version = self.data_version;
+        let next = (*version.peek()).wrapping_add(1);
+        version.set(next);
     }
 }
 

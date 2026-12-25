@@ -213,8 +213,21 @@ impl Api {
         self.call("acknowledge", json!({ "kind": kind, "id": id }))
     }
 
-    pub fn search(&self, query: &str) -> impl Future<Output = Result<SearchResultsDto, UiError>> {
-        self.call("search", json!({ "query": query }))
+    /// Marks every unread item as read, or only those of one kind.
+    pub fn acknowledge_all(
+        &self,
+        kind: Option<NewsKind>,
+    ) -> impl Future<Output = Result<u64, UiError>> {
+        self.call("acknowledge_all", json!({ "kind": kind }))
+    }
+
+    /// `remember` keeps the query among the recent searches.
+    pub fn search(
+        &self,
+        query: &str,
+        remember: bool,
+    ) -> impl Future<Output = Result<SearchResultsDto, UiError>> {
+        self.call("search", json!({ "query": query, "remember": remember }))
     }
 
     pub fn recent_searches(&self) -> impl Future<Output = Result<Vec<String>, UiError>> {
@@ -226,7 +239,7 @@ impl Api {
     }
 
     pub fn list_sync_runs(&self) -> impl Future<Output = Result<Vec<SyncRunDto>, UiError>> {
-        self.call("list_sync_runs", json!({ "limit": 10 }))
+        self.call("list_sync_runs", json!({ "limit": 5 }))
     }
 
     pub fn list_source_status(
@@ -272,6 +285,11 @@ impl Api {
         self.call("open_downloads_folder", json!({}))
     }
 
+    /// `None` when the dialog is dismissed. The choice is not saved here.
+    pub fn pick_downloads_folder(&self) -> impl Future<Output = Result<Option<String>, UiError>> {
+        self.call("pick_downloads_folder", json!({}))
+    }
+
     pub fn clear_data(&self) -> impl Future<Output = Result<u64, UiError>> {
         self.call("clear_data", json!({}))
     }
@@ -290,6 +308,10 @@ impl Api {
 
     pub fn clear_downloads(&self) -> impl Future<Output = Result<u64, UiError>> {
         self.call("clear_downloads", json!({}))
+    }
+
+    pub fn set_theme(&self, theme: &str) -> impl Future<Output = Result<(), UiError>> {
+        self.call("set_theme", json!({ "theme": theme }))
     }
 
     pub fn set_window_theme(&self, theme: &str) -> impl Future<Output = Result<(), UiError>> {

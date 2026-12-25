@@ -7,6 +7,7 @@ pub mod error;
 pub mod events;
 pub mod features;
 pub mod format;
+pub mod history;
 pub mod i18n;
 pub mod icons;
 pub mod net;
@@ -15,7 +16,9 @@ pub mod open;
 pub mod router;
 pub mod shortcut;
 pub mod state;
+pub mod text;
 pub mod theme;
+pub mod timetable;
 pub mod transport;
 
 pub use app::App;

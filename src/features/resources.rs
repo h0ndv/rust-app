@@ -5,7 +5,10 @@ use dioxus::prelude::*;
 
 use crate::api::Api;
 use crate::components::primitives::{Button, ButtonSize, ButtonVariant, TextInput};
-use crate::components::{EmptyNote, ErrorNote, Loading, Screen, Toast, ToastKind, ToastSink};
+use crate::components::{
+    Badge, CARD_LIST, EmptyNote, ErrorNote, Loading, Screen, Section, SourceLink, Toast, ToastKind,
+    ToastSink,
+};
 use crate::course::course_name;
 use crate::domain::{ITEM_KIND_KEY, ItemKind, item_kind};
 use crate::events::{
@@ -13,9 +16,11 @@ use crate::events::{
 };
 use crate::features::search::no_results;
 use crate::format::format_size;
-use crate::i18n::{Language, resolve_language, t};
-use crate::open::open_in_app;
+use crate::i18n::{Language, resolve_language, t, tn};
+use crate::icons;
+use crate::open::use_open_in_app;
 use crate::state::{spawn_future, use_app};
+use crate::text::{fold, natural_cmp};
 
 fn active_language() -> Language {
     resolve_language(&rust_i18n::locale())
@@ -24,24 +29,6 @@ fn active_language() -> Language {
 fn kind_key(kind: &str) -> &'static str {
     let kind = item_kind(Some(kind)).unwrap_or(ItemKind::Other);
     ITEM_KIND_KEY[kind as usize]
-}
-
-/// Lowercase without accents, so `mineria` finds `Minería`. Files uploaded from
-/// a Mac carry the accent as a separate mark, which is dropped too.
-fn fold(text: &str) -> String {
-    text.chars()
-        .filter(|c| !('\u{300}'..='\u{36f}').contains(c))
-        .flat_map(char::to_lowercase)
-        .map(|c| match c {
-            'á' | 'à' | 'ä' | 'â' => 'a',
-            'é' | 'è' | 'ë' | 'ê' => 'e',
-            'í' | 'ì' | 'ï' | 'î' => 'i',
-            'ó' | 'ò' | 'ö' | 'ô' => 'o',
-            'ú' | 'ù' | 'ü' | 'û' => 'u',
-            'ñ' => 'n',
-            other => other,
-        })
-        .collect()
 }
 
 /// Keeps the files whose title or course has every word of the query.
@@ -96,7 +83,7 @@ impl DownloadState {
     }
 }
 
-fn state_of(states: &[(String, DownloadState)], id: &str) -> DownloadState {
+pub fn state_of(states: &[(String, DownloadState)], id: &str) -> DownloadState {
     states
         .iter()
         .find(|(key, _)| key == id)
@@ -120,10 +107,11 @@ fn set_state(states: &mut Signal<Vec<(String, DownloadState)>>, id: &str, state:
 }
 
 #[component]
-fn ResourceRow(
+pub fn ResourceRow(
     resource: ResourceDto,
     language: Language,
     #[props(default)] state: DownloadState,
+    #[props(default)] focused: bool,
     on_open: EventHandler<String>,
     on_open_file: EventHandler<String>,
     on_download: EventHandler<String>,
@@ -141,23 +129,41 @@ fn ResourceRow(
     let kind = kind_key(&kind);
     let size = format_size(size, language);
     let percent = state.percent();
+    let anchor = format!("focus-{id}");
 
     rsx! {
-        li { class: "flex flex-wrap items-center gap-3 p-3 text-sm",
-            span { class: "min-w-0 flex-1 truncate", "{title}" }
-            if is_new {
-                span { class: "rounded bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary",
-                    "{t(\"common.new\")}"
+        li {
+            id: anchor,
+            aria_current: focused.then_some("true"),
+            class: if focused {
+                "-mx-6 flex min-h-14 items-center gap-3.5 bg-link/10 px-6 py-2"
+            } else {
+                "flex min-h-14 items-center gap-3.5 py-2"
+            },
+            span { class: "flex size-10 shrink-0 items-center justify-center rounded-xl bg-secondary text-secondary-foreground",
+                {icons::file("")}
+            }
+            div { class: "flex min-w-0 flex-1 flex-col items-start",
+                SourceLink { url, title, on_open }
+                span { class: "flex gap-1.5 text-xs text-muted-foreground",
+                    span { "{t(kind)}" }
+                    if !size.is_empty() {
+                        span { aria_hidden: "true", "·" }
+                        span { "{size}" }
+                    }
+                    if downloaded {
+                        span { aria_hidden: "true", "·" }
+                        span { class: "text-success-foreground", "{t(\"resources.downloaded\")}" }
+                    }
                 }
             }
-            span { class: "text-xs text-muted-foreground uppercase", "{t(kind)}" }
-            span { class: "text-xs text-muted-foreground", "{size}" }
+            if is_new {
+                Badge { "{t(\"common.new\")}" }
+            }
             if downloaded {
-                span { class: "text-xs text-success-foreground", "{t(\"resources.downloaded\")}" }
                 Button {
                     size: ButtonSize::Sm,
-                    variant: ButtonVariant::Ghost,
-                    class: "text-primary",
+                    variant: ButtonVariant::Quiet,
                     onclick: move |_| on_open_file.call(id.clone()),
                     "{t(\"resources.openFile\")}"
                 }
@@ -166,8 +172,7 @@ fn ResourceRow(
                     DownloadState::Idle => rsx! {
                         Button {
                             size: ButtonSize::Sm,
-                            variant: ButtonVariant::Ghost,
-                            class: "text-primary",
+                            variant: ButtonVariant::Quiet,
                             onclick: move |_| on_download.call(id.clone()),
                             "{t(\"resources.download\")}"
                         }
@@ -178,8 +183,7 @@ fn ResourceRow(
                     DownloadState::Failed => rsx! {
                         Button {
                             size: ButtonSize::Sm,
-                            variant: ButtonVariant::Ghost,
-                            class: "text-primary",
+                            variant: ButtonVariant::Quiet,
                             onclick: move |_| on_download.call(id.clone()),
                             "{t(\"common.retry\")}"
                         }
@@ -211,13 +215,6 @@ fn ResourceRow(
                         }
                     },
                 }
-            }
-            Button {
-                size: ButtonSize::Sm,
-                variant: ButtonVariant::Ghost,
-                class: "text-primary",
-                onclick: move |_| on_open.call(url.clone()),
-                "{t(\"common.open\")}"
             }
         }
     }
@@ -257,21 +254,23 @@ pub fn ResourcesView(
         }
     }
 
-    let groups = groups
-        .into_iter()
-        .map(|(course, items)| (course_name(&course), course, items));
+    let groups = groups.into_iter().map(|(course, mut items)| {
+        items.sort_by(|a, b| natural_cmp(&a.title, &b.title));
+        (course_name(&course), course, items)
+    });
 
     rsx! {
-        div { class: "flex flex-col gap-8",
+        div { class: "flex flex-col gap-7",
             for (name, course, items) in groups {
-                section { key: "{course}", class: "flex flex-col gap-2",
-                    h3 { class: "text-sm font-semibold", title: name.tooltip(),
-                        "{name.short}"
-                        if let Some(section) = name.section.as_deref() {
-                            span { class: "ml-2 text-xs font-normal text-muted-foreground", "{section}" }
-                        }
-                    }
-                    ul { class: "flex flex-col divide-y divide-border rounded-lg border border-border",
+                Section {
+                    key: "{course}",
+                    title: match name.section.as_deref() {
+                        Some(section) => format!("{} · {section}", name.short),
+                        None => name.short.clone(),
+                    },
+                    tooltip: name.tooltip(),
+                    note: tn("resources.count", items.len() as i64),
+                    ul { class: CARD_LIST,
                         for resource in items {
                             ResourceRow {
                                 key: "{resource.id}",
@@ -315,19 +314,19 @@ pub async fn open_downloaded_file(api: &Api, toasts: &dyn ToastSink, file_id: &s
     }
 }
 
-#[component]
-pub fn ResourcesScreen() -> Element {
-    let app = use_app();
-    let resource_api = app.api.clone();
-    let data_version = app.data_version;
-    let mut states = use_signal(Vec::<(String, DownloadState)>::new);
-    let mut query = use_signal(String::new);
+/// What a list of files needs to open and download them.
+#[derive(Clone, Copy, PartialEq)]
+pub struct FileActions {
+    pub states: Signal<Vec<(String, DownloadState)>>,
+    pub on_open: EventHandler<String>,
+    pub on_open_file: EventHandler<String>,
+    pub on_download: EventHandler<String>,
+}
 
-    let mut resources = use_resource(move || {
-        let _ = data_version();
-        let api = resource_api.clone();
-        async move { api.list_resources(ResourceFilter::All).await }
-    });
+/// Follows the download queue while the screen is open.
+pub fn use_file_actions() -> FileActions {
+    let app = use_app();
+    let mut states = use_signal(Vec::<(String, DownloadState)>::new);
 
     let toasts = app.toasts.clone();
     use_hook(move || {
@@ -371,74 +370,81 @@ pub fn ResourcesScreen() -> Element {
         Rc::new((started, progress, finished, failed))
     });
 
-    let on_open = {
-        let api = app.api.clone();
-        let toasts = app.toasts.clone();
-        move |url: String| {
-            let api = api.clone();
-            let toasts = toasts.clone();
-            spawn_future(async move {
-                open_in_app(&api, &toasts, &url).await;
-            });
-        }
-    };
-
-    let on_open_file = {
-        let api = app.api.clone();
-        let toasts = app.toasts.clone();
-        let mut data_version = app.data_version;
-        move |id: String| {
-            let api = api.clone();
-            let toasts = toasts.clone();
-            spawn_future(async move {
-                if !open_downloaded_file(&api, &toasts, &id).await {
-                    // The backend drops the record when the file is gone; the
-                    // list has to reload so the row stops offering it.
-                    let next = (*data_version.peek()).wrapping_add(1);
-                    data_version.set(next);
-                }
-            });
-        }
-    };
-
-    let on_download = {
-        let api = app.api.clone();
-        let toasts = app.toasts.clone();
-        move |id: String| {
-            if state_of(&states.peek(), &id).is_pending() {
-                return;
+    let file_context = app.clone();
+    let on_open_file = use_callback(move |id: String| {
+        let context = file_context.clone();
+        spawn_future(async move {
+            if !open_downloaded_file(&context.api, &context.toasts, &id).await {
+                // The backend drops the record when the file is gone; the
+                // list has to reload so the row stops offering it.
+                context.data_changed();
             }
+        });
+    });
 
-            let mut tracked = states;
-            set_state(&mut tracked, &id, DownloadState::Queued);
-            let api = api.clone();
-            let toasts = toasts.clone();
-            spawn_future(async move {
-                if !download_file(&api, &toasts, &id).await {
-                    set_state(&mut tracked, &id, DownloadState::Failed);
-                }
-            });
+    let download_context = app.clone();
+    let on_download = use_callback(move |id: String| {
+        if state_of(&states.peek(), &id).is_pending() {
+            return;
         }
-    };
 
-    let body = match resources.cloned() {
-        Some(Ok(resources)) => rsx! {
-            if !resources.is_empty() {
+        let mut tracked = states;
+        set_state(&mut tracked, &id, DownloadState::Queued);
+        let context = download_context.clone();
+        spawn_future(async move {
+            if !download_file(&context.api, &context.toasts, &id).await {
+                set_state(&mut tracked, &id, DownloadState::Failed);
+            }
+        });
+    });
+
+    FileActions {
+        states,
+        on_open: use_open_in_app(),
+        on_open_file,
+        on_download,
+    }
+}
+
+#[component]
+pub fn ResourcesScreen() -> Element {
+    let app = use_app();
+    let resource_api = app.api.clone();
+    let data_version = app.data_version;
+    let files = use_file_actions();
+    let mut query = use_signal(String::new);
+
+    let mut resources = use_resource(move || {
+        let _ = data_version();
+        let api = resource_api.clone();
+        async move { api.list_resources(ResourceFilter::All).await }
+    });
+
+    let has_files = matches!(&*resources.read(), Some(Ok(files)) if !files.is_empty());
+    let actions = has_files.then(|| {
+        rsx! {
+            div { class: "relative w-75 max-w-full",
+                {icons::search("pointer-events-none absolute top-2.5 left-3 text-muted-foreground")}
                 TextInput {
-                    class: "max-w-sm",
+                    class: "pl-9",
                     placeholder: t("resources.search"),
                     aria_label: t("resources.search"),
                     value: query(),
                     oninput: move |value| query.set(value),
                 }
             }
+        }
+    });
+
+    let body = match resources.cloned() {
+        Some(Ok(resources)) => rsx! {
             ResourcesView {
                 resources,
                 query: query(),
-                states: states(),
-                on_open,
-                on_open_file,
-                on_download,
+                states: (files.states)(),
+                on_open: files.on_open,
+                on_open_file: files.on_open_file,
+                on_download: files.on_download,
             }
         },
         Some(Err(error)) => {
@@ -448,7 +454,7 @@ pub fn ResourcesScreen() -> Element {
     };
 
     rsx! {
-        Screen { title: t("resources.title"), subtitle: t("resources.subtitle"),
+        Screen { title: t("resources.title"), subtitle: t("resources.subtitle"), actions,
             {body}
         }
     }

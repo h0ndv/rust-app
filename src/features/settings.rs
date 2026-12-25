@@ -1,14 +1,16 @@
-use std::cell::RefCell;
-
 use contracts::{SettingsDto, SourceStatusDto, SyncRunDto};
 use dioxus::prelude::*;
 
 use crate::api::Api;
 use crate::components::primitives::{
-    Button, ButtonSize, ButtonVariant, Checkbox, InputKind, Select, SelectOption, TextInput,
+    Badge, BadgeVariant, Button, ButtonSize, ButtonVariant, ConfirmButton, Select, SelectOption,
+    Switch,
 };
-use crate::components::{ErrorNote, LanguageSelect, Loading, Screen, Toast, ToastKind, ToastSink};
-use crate::domain::source_label;
+use crate::components::{
+    CARD_LIST, EmptyNote, ErrorNote, LanguageSelect, Loading, Screen, Section, Toast, ToastKind,
+    ToastSink,
+};
+use crate::domain::{source_label, source_provides_key};
 use crate::error::ErrorKind;
 use crate::format::format_stamp;
 use crate::i18n::{Language, resolve_language, t, tn};
@@ -56,18 +58,12 @@ impl SettingsForm {
             language: self.language.code().to_string(),
         }
     }
-
-    pub fn with_language(&self, language: Language) -> Self {
-        Self {
-            language,
-            ..self.clone()
-        }
-    }
 }
 
+/// What a command of this screen has to say. A saved preference says nothing:
+/// its control already shows the new value.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SettingsStatus {
-    Saved,
     SaveFailed,
     ClearFailed,
     NotificationsDenied,
@@ -84,7 +80,6 @@ pub enum SettingsStatus {
 impl SettingsStatus {
     pub const fn key(&self) -> &'static str {
         match self {
-            Self::Saved => "settings.saved",
             Self::SaveFailed => "settings.saveFailed",
             Self::ClearFailed => "settings.clearFailed",
             Self::NotificationsDenied => "settings.notificationsDenied",
@@ -99,13 +94,16 @@ impl SettingsStatus {
         }
     }
 
-    pub fn message(&self) -> String {
+    pub fn toast(&self) -> Toast {
         match self {
-            Self::Cleared(count) => tn("settings.cleared", count_i64(*count)),
-            Self::DownloadsCleared(count) => tn("settings.downloadsCleared", count_i64(*count)),
-            Self::Exported(path) => t("settings.exported").replace("%{path}", path),
-            Self::CalendarExported(path) => t("settings.calendarExported").replace("%{path}", path),
-            _ => t(self.key()),
+            Self::Cleared(count) | Self::DownloadsCleared(count) => {
+                Toast::new(ToastKind::Success, tn(self.key(), count_i64(*count)))
+            }
+            Self::Exported(path) | Self::CalendarExported(path) => {
+                Toast::new(ToastKind::Success, t(self.key())).with_description(path.clone())
+            }
+            Self::NotificationsDenied => Toast::new(ToastKind::Warning, t(self.key())),
+            _ => Toast::new(ToastKind::Error, t(self.key())),
         }
     }
 }
@@ -114,35 +112,30 @@ fn count_i64(count: u64) -> i64 {
     i64::try_from(count).unwrap_or(i64::MAX)
 }
 
-thread_local! {
-    /// A language change rebuilds the router, which remounts this screen. The
-    /// saved status crosses that remount through this one-shot slot.
-    static PENDING_STATUS: RefCell<Option<SettingsStatus>> = const { RefCell::new(None) };
-}
-
-fn remember_status(status: &SettingsStatus) {
-    PENDING_STATUS.with(|slot| *slot.borrow_mut() = Some(status.clone()));
-}
-
-fn take_pending_status() -> Option<SettingsStatus> {
-    PENDING_STATUS.with(|slot| slot.borrow_mut().take())
-}
-
-/// Persists the form and applies the three preferences. The caller updates the
-/// context language signal, which rebuilds the tree with the new catalog.
-pub async fn save_settings(api: &Api, form: &SettingsForm) -> SettingsStatus {
-    if api.save_settings(form.to_dto()).await.is_err() {
-        return SettingsStatus::SaveFailed;
+/// Persists a changed preference and applies it. The caller updates the context
+/// language signal, which rebuilds the tree with the new catalog.
+pub async fn save_settings(
+    api: &Api,
+    previous: &SettingsForm,
+    next: &SettingsForm,
+) -> Result<(), SettingsStatus> {
+    if api.save_settings(next.to_dto()).await.is_err() {
+        return Err(SettingsStatus::SaveFailed);
     }
 
-    crate::i18n::set_language(form.language);
-    set_theme(&form.theme, api);
-
-    if form.notifications && !ensure_notification_permission(api).await {
-        return SettingsStatus::NotificationsDenied;
+    crate::i18n::set_language(next.language);
+    if next.theme != previous.theme {
+        set_theme(&next.theme, api);
     }
 
-    SettingsStatus::Saved
+    // Only turning them on asks: a denied permission must not warn again on
+    // every other change.
+    let turned_on = next.notifications && !previous.notifications;
+    if turned_on && !ensure_notification_permission(api).await {
+        return Err(SettingsStatus::NotificationsDenied);
+    }
+
+    Ok(())
 }
 
 pub async fn export_local_data(api: &Api) -> SettingsStatus {
@@ -187,8 +180,8 @@ pub async fn open_downloads_folder(api: &Api, toasts: &dyn ToastSink) -> bool {
     }
 }
 
-/// The webview asks before a destructive command. Native builds only run tests,
-/// which never confirm.
+/// The webview asks before the editor drops unsent work. Native builds only run
+/// tests, which never confirm.
 pub fn confirm_clear(message: &str) -> bool {
     #[cfg(target_arch = "wasm32")]
     {
@@ -217,38 +210,164 @@ fn sync_status_key(status: &str) -> &'static str {
     }
 }
 
-fn source_state_key(state: &str) -> Option<&'static str> {
+fn sync_status_variant(status: &str) -> BadgeVariant {
+    match status {
+        "ok" => BadgeVariant::Success,
+        "partial" => BadgeVariant::Warning,
+        "failed" => BadgeVariant::Destructive,
+        _ => BadgeVariant::Secondary,
+    }
+}
+
+fn source_state(state: &str) -> Option<(&'static str, BadgeVariant)> {
     match state {
-        "ok" => Some("settings.sourceOk"),
-        "failed" => Some("settings.sourceFailed"),
+        "ok" => Some(("settings.sourceOk", BadgeVariant::Success)),
+        "failed" => Some(("settings.sourceFailed", BadgeVariant::Warning)),
         _ => None,
     }
 }
 
+const INTERVALS: [u32; 6] = [15, 30, 60, 120, 240, 720];
+
+/// Zero keeps the archive forever.
+const RETENTIONS: [u32; 5] = [30, 90, 180, 365, 0];
+
+fn interval_label(minutes: u32) -> String {
+    if minutes >= 60 && minutes.is_multiple_of(60) {
+        tn("settings.everyHours", i64::from(minutes / 60))
+    } else {
+        tn("settings.everyMinutes", i64::from(minutes))
+    }
+}
+
+fn retention_label(days: u32) -> String {
+    match days {
+        0 => t("settings.forever"),
+        days => tn("settings.days", i64::from(days)),
+    }
+}
+
+/// The usual choices, plus the saved value when it is none of them.
+fn choices(values: &[u32], current: u32, label: fn(u32) -> String) -> Vec<SelectOption> {
+    let extra = (!values.contains(&current)).then_some(current);
+
+    extra
+        .into_iter()
+        .chain(values.iter().copied())
+        .map(|value| SelectOption {
+            value: value.to_string(),
+            label: label(value),
+        })
+        .collect()
+}
+
+/// One preference: its name and what it does on the left, the control on the
+/// right.
+#[component]
+fn SettingRow(
+    label: String,
+    #[props(default)] hint: Option<String>,
+    #[props(default)] mono_hint: bool,
+    children: Element,
+) -> Element {
+    rsx! {
+        div { class: "flex min-h-14 flex-wrap items-center justify-between gap-x-6 gap-y-2 py-2.5",
+            div { class: "flex min-w-0 flex-1 basis-80 flex-col",
+                span { "{label}" }
+                if let Some(hint) = hint {
+                    span {
+                        class: if mono_hint {
+                            "font-mono text-xs break-all text-muted-foreground"
+                        } else {
+                            "max-w-[70ch] text-xs text-muted-foreground"
+                        },
+                        "{hint}"
+                    }
+                }
+            }
+            div { class: "flex shrink-0 items-center gap-2", {children} }
+        }
+    }
+}
+
+#[component]
+fn SourceRow(status: SourceStatusDto, language: Language) -> Element {
+    let checked = status.last_checked_at.map(|stamp| {
+        t("settings.sourceChecked").replace("%{stamp}", &format_stamp(&stamp, language))
+    });
+    // The badge already says it.
+    let error = status.last_error.filter(|error| error != "no session");
+    let hint = [Some(t(source_provides_key(status.source))), checked, error]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ");
+
+    rsx! {
+        SettingRow {
+            label: source_label(status.source),
+            hint,
+            if let Some((key, variant)) = source_state(&status.state) {
+                Badge { variant, "{t(key)}" }
+            } else {
+                Badge { variant: BadgeVariant::Secondary, "{status.state}" }
+            }
+        }
+    }
+}
+
+#[component]
+fn SyncRunRow(run: SyncRunDto, language: Language) -> Element {
+    rsx! {
+        li { class: "flex flex-col gap-1 py-3",
+            div { class: "flex items-center gap-3.5",
+                span { class: "min-w-0 flex-1", "{format_stamp(&run.started_at, language)}" }
+                span { class: "text-xs text-muted-foreground",
+                    {t("settings.syncRequests").replace("%{count}", &run.requests.to_string())}
+                }
+                Badge { variant: sync_status_variant(&run.status), "{t(sync_status_key(&run.status))}" }
+            }
+            if !run.errors.is_empty() {
+                details { class: "text-xs text-muted-foreground",
+                    summary { class: "w-fit cursor-pointer rounded-sm hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                        "{tn(\"settings.syncErrors\", run.errors.len() as i64)}"
+                    }
+                    ul { class: "mt-1 flex flex-col gap-1",
+                        for error in run.errors {
+                            li { key: "{error}", class: "break-words", "{error}" }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Every preference applies when it changes; there is no form to submit.
 #[component]
 pub fn SettingsView(
     form: SettingsForm,
-    #[props(default)] status: Option<SettingsStatus>,
     #[props(default)] runs: Vec<SyncRunDto>,
     #[props(default)] runs_error: Option<ErrorKind>,
     #[props(default)] sources: Vec<SourceStatusDto>,
     #[props(default)] sources_error: Option<ErrorKind>,
     on_change: EventHandler<SettingsForm>,
-    on_save: EventHandler<()>,
+    on_pick_folder: EventHandler<()>,
+    on_open_folder: EventHandler<()>,
     on_export: EventHandler<()>,
     on_export_calendar: EventHandler<()>,
     on_clear: EventHandler<()>,
     on_clear_downloads: EventHandler<()>,
     on_reset: EventHandler<()>,
-    on_open_folder: EventHandler<()>,
-    on_language: EventHandler<Language>,
 ) -> Element {
     let language = active_language();
-    let interval_form = form.clone();
-    let retention_form = form.clone();
-    let dir_form = form.clone();
-    let theme_form = form.clone();
-    let notifications_form = form.clone();
+    let form = use_memo(use_reactive((&form,), |(form,)| form));
+    let change = move |edit: &dyn Fn(&mut SettingsForm)| {
+        let mut next = form();
+        edit(&mut next);
+        on_change.call(next);
+    };
+    let current = form();
 
     let theme_options: Vec<SelectOption> = THEMES
         .iter()
@@ -257,240 +376,169 @@ pub fn SettingsView(
             label: t(key),
         })
         .collect();
+    let delete = t("settings.delete");
 
     rsx! {
-        div { class: "flex max-w-md flex-col gap-4",
-            label { class: "flex flex-col gap-1 text-sm",
-                span { class: "font-medium", "{t(\"settings.language\")}" }
-                LanguageSelect {
-                    class: "rounded-md border border-border bg-background px-3 py-2",
-                    aria_label: t("settings.language"),
-                    value: form.language,
-                    on_change: move |language| on_language.call(language),
+        div { class: "flex flex-col gap-7",
+            Section { title: t("settings.general"),
+                div { class: CARD_LIST,
+                    SettingRow { label: t("settings.language"),
+                        LanguageSelect {
+                            aria_label: t("settings.language"),
+                            value: current.language,
+                            on_change: move |language| change(&|form| form.language = language),
+                        }
+                    }
+                    SettingRow { label: t("settings.theme"),
+                        Select {
+                            value: current.theme.clone(),
+                            options: theme_options,
+                            aria_label: t("settings.theme"),
+                            onchange: move |value: String| change(&|form| form.theme = value.clone()),
+                        }
+                    }
+                    SettingRow {
+                        label: t("settings.notifications"),
+                        hint: t("settings.notificationsHint"),
+                        Switch {
+                            checked: current.notifications,
+                            label: t("settings.notifications"),
+                            onchange: move |checked| change(&|form| form.notifications = checked),
+                        }
+                    }
                 }
             }
 
-            label { class: "flex flex-col gap-1 text-sm",
-                span { class: "font-medium", "{t(\"settings.syncInterval\")}" }
-                TextInput {
-                    kind: InputKind::Number,
-                    min: "5",
-                    value: form.sync_interval_minutes.to_string(),
-                    oninput: move |value: String| {
-                        let minutes = value
-                            .parse()
-                            .unwrap_or(interval_form.sync_interval_minutes);
-                        let mut next = interval_form.clone();
-                        next.sync_interval_minutes = minutes;
-                        on_change.call(next);
-                    },
+            Section { title: t("settings.filesTitle"),
+                div { class: CARD_LIST,
+                    SettingRow {
+                        label: t("settings.downloadsDir"),
+                        hint: current.downloads_dir.clone(),
+                        mono_hint: true,
+                        Button {
+                            size: ButtonSize::Sm,
+                            variant: ButtonVariant::Quiet,
+                            aria_label: t("settings.openDownloadsFolder"),
+                            onclick: move |_| on_open_folder.call(()),
+                            "{t(\"common.open\")}"
+                        }
+                        Button {
+                            size: ButtonSize::Sm,
+                            variant: ButtonVariant::Quiet,
+                            aria_label: t("settings.changeDownloadsFolder"),
+                            onclick: move |_| on_pick_folder.call(()),
+                            "{t(\"settings.change\")}"
+                        }
+                    }
+                    SettingRow {
+                        label: t("settings.archiveRetention"),
+                        hint: t("settings.archiveRetentionHint"),
+                        Select {
+                            value: current.archive_retention_days.to_string(),
+                            options: choices(&RETENTIONS, current.archive_retention_days, retention_label),
+                            aria_label: t("settings.archiveRetention"),
+                            onchange: move |value: String| {
+                                if let Ok(days) = value.parse() {
+                                    change(&|form| form.archive_retention_days = days);
+                                }
+                            },
+                        }
+                    }
+                    SettingRow {
+                        label: t("settings.calendarTitle"),
+                        hint: t("settings.calendarBody"),
+                        Button {
+                            size: ButtonSize::Sm,
+                            variant: ButtonVariant::Quiet,
+                            onclick: move |_| on_export_calendar.call(()),
+                            "{t(\"settings.calendarButton\")}"
+                        }
+                    }
+                    SettingRow {
+                        label: t("settings.exportTitle"),
+                        hint: t("settings.exportBody"),
+                        Button {
+                            size: ButtonSize::Sm,
+                            variant: ButtonVariant::Quiet,
+                            onclick: move |_| on_export.call(()),
+                            "{t(\"settings.exportButton\")}"
+                        }
+                    }
                 }
             }
 
-            label { class: "flex flex-col gap-1 text-sm",
-                span { class: "font-medium", "{t(\"settings.archiveRetention\")}" }
-                TextInput {
-                    kind: InputKind::Number,
-                    min: "0",
-                    value: form.archive_retention_days.to_string(),
-                    oninput: move |value: String| {
-                        let days = value
-                            .parse()
-                            .unwrap_or(retention_form.archive_retention_days);
-                        let mut next = retention_form.clone();
-                        next.archive_retention_days = days;
-                        on_change.call(next);
-                    },
+            Section { title: t("settings.syncTitle"),
+                div { class: CARD_LIST,
+                    SettingRow {
+                        label: t("settings.syncInterval"),
+                        hint: t("settings.syncIntervalHint"),
+                        Select {
+                            value: current.sync_interval_minutes.to_string(),
+                            options: choices(&INTERVALS, current.sync_interval_minutes, interval_label),
+                            aria_label: t("settings.syncInterval"),
+                            onchange: move |value: String| {
+                                if let Ok(minutes) = value.parse() {
+                                    change(&|form| form.sync_interval_minutes = minutes);
+                                }
+                            },
+                        }
+                    }
+                    for status in sources.clone() {
+                        SourceRow { key: "{status.source:?}", status, language }
+                    }
                 }
-                span { class: "text-xs text-muted-foreground",
-                    "{t(\"settings.archiveRetentionHint\")}"
-                }
-            }
-
-            label { class: "flex flex-col gap-1 text-sm",
-                span { class: "font-medium", "{t(\"settings.downloadsDir\")}" }
-                TextInput {
-                    value: form.downloads_dir.clone(),
-                    oninput: move |value| {
-                        let mut next = dir_form.clone();
-                        next.downloads_dir = value;
-                        on_change.call(next);
-                    },
-                }
-            }
-
-            div { class: "flex flex-wrap gap-2",
-                Button {
-                    size: ButtonSize::Sm,
-                    variant: ButtonVariant::Outline,
-                    onclick: move |_| on_open_folder.call(()),
-                    "{t(\"settings.openDownloadsFolder\")}"
-                }
-            }
-
-            label { class: "flex flex-col gap-1 text-sm",
-                span { class: "font-medium", "{t(\"settings.theme\")}" }
-                Select {
-                    value: form.theme.clone(),
-                    options: theme_options,
-                    aria_label: t("settings.theme"),
-                    onchange: move |value| {
-                        let mut next = theme_form.clone();
-                        next.theme = value;
-                        on_change.call(next);
-                    },
-                }
-            }
-
-            Checkbox {
-                checked: form.notifications,
-                label: t("settings.notifications"),
-                onchange: move |checked| {
-                    let mut next = notifications_form.clone();
-                    next.notifications = checked;
-                    on_change.call(next);
-                },
-            }
-
-            div { class: "flex flex-wrap gap-2",
-                Button {
-                    variant: ButtonVariant::Primary,
-                    onclick: move |_| on_save.call(()),
-                    "{t(\"settings.save\")}"
-                }
-            }
-
-            section { class: "mt-4 flex flex-col gap-2 rounded-lg border border-border p-4",
-                h3 { class: "text-sm font-semibold", "{t(\"settings.exportTitle\")}" }
-                p { class: "text-xs text-muted-foreground", "{t(\"settings.exportBody\")}" }
-                Button {
-                    size: ButtonSize::Sm,
-                    variant: ButtonVariant::Outline,
-                    class: "self-start",
-                    onclick: move |_| on_export.call(()),
-                    "{t(\"settings.exportButton\")}"
-                }
-            }
-
-            section { class: "mt-4 flex flex-col gap-2 rounded-lg border border-border p-4",
-                h3 { class: "text-sm font-semibold", "{t(\"settings.calendarTitle\")}" }
-                p { class: "text-xs text-muted-foreground", "{t(\"settings.calendarBody\")}" }
-                Button {
-                    size: ButtonSize::Sm,
-                    variant: ButtonVariant::Outline,
-                    class: "self-start",
-                    onclick: move |_| on_export_calendar.call(()),
-                    "{t(\"settings.calendarButton\")}"
-                }
-            }
-
-            section { class: "mt-4 flex flex-col gap-2 rounded-lg border border-border p-4",
-                h3 { class: "text-sm font-semibold", "{t(\"settings.sourcesTitle\")}" }
-                p { class: "text-xs text-muted-foreground", "{t(\"settings.sourcesBody\")}" }
                 if let Some(kind) = sources_error {
                     ErrorNote { kind }
                 } else if sources.is_empty() {
                     p { class: "text-xs text-muted-foreground", "{t(\"settings.sourcesEmpty\")}" }
-                } else {
-                    ul { class: "flex flex-col divide-y divide-border text-sm",
-                        for status in sources {
-                            li { key: "{status.source:?}", class: "flex flex-col gap-1 py-2",
-                                div { class: "flex items-center justify-between gap-2",
-                                    span { class: "font-medium", "{source_label(status.source)}" }
-                                    span { class: "text-xs font-medium",
-                                        if let Some(key) = source_state_key(&status.state) {
-                                            "{t(key)}"
-                                        } else {
-                                            "{status.state}"
-                                        }
-                                    }
-                                }
-                                if let Some(stamp) = status.last_checked_at {
-                                    span { class: "text-xs text-muted-foreground",
-                                        {t("settings.sourceChecked")
-                                            .replace("%{stamp}", &format_stamp(&stamp, language))}
-                                    }
-                                }
-                                if let Some(error) = status.last_error {
-                                    span { class: "text-xs text-muted-foreground", "{error}" }
-                                }
-                            }
-                        }
-                    }
                 }
             }
 
-            section { class: "mt-4 flex flex-col gap-2 rounded-lg border border-border p-4",
-                h3 { class: "text-sm font-semibold", "{t(\"settings.syncRunsTitle\")}" }
+            Section { title: t("settings.syncRunsTitle"),
                 if let Some(kind) = runs_error {
                     ErrorNote { kind }
                 } else if runs.is_empty() {
-                    p { class: "text-xs text-muted-foreground", "{t(\"settings.syncRunsEmpty\")}" }
+                    EmptyNote { "{t(\"settings.syncRunsEmpty\")}" }
                 } else {
-                    ul { class: "flex flex-col divide-y divide-border text-sm",
+                    ul { class: CARD_LIST,
                         for run in runs {
-                            li { key: "{run.id}", class: "flex flex-col gap-1 py-2",
-                                div { class: "flex items-center justify-between gap-2",
-                                    span { class: "text-xs text-muted-foreground",
-                                        "{format_stamp(&run.started_at, language)}"
-                                    }
-                                    span { class: "text-xs font-medium",
-                                        "{t(sync_status_key(&run.status))}"
-                                    }
-                                    span { class: "text-xs text-muted-foreground tabular-nums",
-                                        {t("settings.syncRequests")
-                                            .replace("%{count}", &run.requests.to_string())}
-                                    }
-                                }
-                                if !run.errors.is_empty() {
-                                    details { class: "text-xs text-muted-foreground",
-                                        summary { "{tn(\"settings.syncErrors\", run.errors.len() as i64)}" }
-                                        ul { class: "mt-1 flex flex-col gap-1",
-                                            for error in run.errors {
-                                                li { key: "{error}", "{error}" }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                            SyncRunRow { key: "{run.id}", run, language }
                         }
                     }
                 }
             }
 
-            section { class: "mt-4 flex flex-col gap-2 rounded-lg border border-destructive/40 p-4",
-                h3 { class: "text-sm font-semibold", "{t(\"settings.resetTitle\")}" }
-                p { class: "text-xs text-muted-foreground", "{t(\"settings.resetBody\")}" }
-                Button {
-                    size: ButtonSize::Sm,
-                    variant: ButtonVariant::Destructive,
-                    class: "self-start",
-                    onclick: move |_| on_reset.call(()),
-                    "{t(\"settings.resetButton\")}"
+            Section { title: t("settings.deleteTitle"),
+                div { class: CARD_LIST,
+                    SettingRow {
+                        label: t("settings.clearDownloadsTitle"),
+                        hint: t("settings.clearDownloadsBody"),
+                        ConfirmButton {
+                            label: delete.clone(),
+                            confirm: t("settings.deleteConfirm"),
+                            variant: ButtonVariant::Quiet,
+                            aria_label: format!("{delete}: {}", t("settings.clearDownloadsTitle")),
+                            on_confirm: on_clear_downloads,
+                        }
+                    }
+                    SettingRow { label: t("settings.clearTitle"), hint: t("settings.clearBody"),
+                        ConfirmButton {
+                            label: delete.clone(),
+                            confirm: t("settings.deleteConfirm"),
+                            variant: ButtonVariant::Quiet,
+                            aria_label: format!("{delete}: {}", t("settings.clearTitle")),
+                            on_confirm: on_clear,
+                        }
+                    }
+                    SettingRow { label: t("settings.resetTitle"), hint: t("settings.resetBody"),
+                        ConfirmButton {
+                            label: t("settings.resetButton"),
+                            confirm: t("settings.resetConfirm"),
+                            variant: ButtonVariant::Quiet,
+                            on_confirm: on_reset,
+                        }
+                    }
                 }
-            }
-
-            section { class: "mt-4 flex flex-col gap-2 rounded-lg border border-destructive/40 p-4",
-                h3 { class: "text-sm font-semibold", "{t(\"settings.clearTitle\")}" }
-                p { class: "text-xs text-muted-foreground", "{t(\"settings.clearBody\")}" }
-                Button {
-                    size: ButtonSize::Sm,
-                    variant: ButtonVariant::Destructive,
-                    class: "self-start",
-                    onclick: move |_| on_clear.call(()),
-                    "{t(\"settings.clearButton\")}"
-                }
-                Button {
-                    size: ButtonSize::Sm,
-                    variant: ButtonVariant::Destructive,
-                    class: "self-start",
-                    onclick: move |_| on_clear_downloads.call(()),
-                    "{t(\"settings.clearDownloadsButton\")}"
-                }
-            }
-
-            if let Some(status) = status {
-                p { class: "text-sm text-muted-foreground", "{status.message()}" }
             }
         }
     }
@@ -501,7 +549,6 @@ pub fn SettingsScreen() -> Element {
     let app = use_app();
     let resource_api = app.api.clone();
     let mut form = use_signal(|| None::<SettingsForm>);
-    let mut status = use_signal(take_pending_status);
 
     let mut settings = use_resource(move || {
         let api = resource_api.clone();
@@ -532,132 +579,139 @@ pub fn SettingsScreen() -> Element {
         async move { api.list_source_status().await }
     });
 
-    let on_change = move |next: SettingsForm| form.set(Some(next));
-    let on_language = move |language: Language| {
-        if let Some(next) = form() {
-            form.set(Some(next.with_language(language)));
+    // The top bar changes the theme too, and this form saves every preference.
+    let theme = app.theme;
+    use_effect(move || {
+        let theme = theme().as_str();
+        let current = form.peek().clone();
+        if let Some(mut next) = current
+            && next.theme != theme
+        {
+            next.theme = theme.to_string();
+            form.set(Some(next));
         }
-    };
+    });
 
-    let on_save = {
-        let api = app.api.clone();
-        let context = app.clone();
-        move |_| {
-            let Some(current) = form() else {
-                return;
-            };
-            let api = api.clone();
-            let context = context.clone();
-            spawn_future(async move {
-                let result = save_settings(&api, &current).await;
-                if result != SettingsStatus::SaveFailed {
-                    if *context.language.peek() != current.language {
-                        remember_status(&result);
+    let change_context = app.clone();
+    let on_change = use_callback(move |next: SettingsForm| {
+        let Some(previous) = form.peek().clone() else {
+            return;
+        };
+        form.set(Some(next.clone()));
+
+        let context = change_context.clone();
+        let mut theme = context.theme;
+        if next.theme != previous.theme {
+            theme.set(normalize_theme(&next.theme));
+        }
+        spawn_future(async move {
+            let result = save_settings(&context.api, &previous, &next).await;
+            if let Err(status) = &result {
+                context.toasts.push(status.toast());
+            }
+            if result == Err(SettingsStatus::SaveFailed) {
+                // A later change, or another screen, is not undone.
+                if let Ok(mut form) = form.try_write()
+                    && form.as_ref() == Some(&next)
+                {
+                    theme.set(normalize_theme(&previous.theme));
+                    *form = Some(previous);
+                }
+            } else if *context.language.peek() != next.language {
+                context.set_language(next.language);
+            }
+        });
+    });
+
+    let pick_context = app.clone();
+    let on_pick_folder = use_callback(move |_: ()| {
+        let context = pick_context.clone();
+        spawn(async move {
+            match context.api.pick_downloads_folder().await {
+                Ok(Some(folder)) => {
+                    let current = form.peek().clone();
+                    if let Some(mut next) = current {
+                        next.downloads_dir = folder;
+                        on_change.call(next);
                     }
-                    context.set_language(current.language);
                 }
-                status.set(Some(result));
-            });
-        }
-    };
-
-    let on_export = {
-        let api = app.api.clone();
-        move |_| {
-            let api = api.clone();
-            spawn_future(async move {
-                status.set(Some(export_local_data(&api).await));
-            });
-        }
-    };
-
-    let on_export_calendar = {
-        let api = app.api.clone();
-        move |_| {
-            let api = api.clone();
-            spawn_future(async move {
-                status.set(Some(export_calendar(&api).await));
-            });
-        }
-    };
-
-    let on_clear = {
-        let api = app.api.clone();
-        let mut data_version = app.data_version;
-        move |_| {
-            if !confirm_clear(&t("settings.clearConfirm")) {
-                return;
+                Ok(None) => {}
+                Err(error) => context
+                    .toasts
+                    .push(Toast::new(ToastKind::Error, t(error.key()))),
             }
+        });
+    });
 
-            let api = api.clone();
-            spawn_future(async move {
-                let result = clear_local_data(&api).await;
-                if matches!(result, SettingsStatus::Cleared(_)) {
-                    let next = (*data_version.peek()).wrapping_add(1);
-                    data_version.set(next);
-                }
-                status.set(Some(result));
-            });
-        }
+    let folder_context = app.clone();
+    let on_open_folder = move |_: ()| {
+        let context = folder_context.clone();
+        spawn_future(async move {
+            open_downloads_folder(&context.api, &context.toasts).await;
+        });
     };
 
-    let on_clear_downloads = {
-        let api = app.api.clone();
-        let mut data_version = app.data_version;
-        move |_| {
-            if !confirm_clear(&t("settings.clearDownloadsConfirm")) {
-                return;
-            }
-
-            let api = api.clone();
-            spawn_future(async move {
-                let result = clear_downloaded_files(&api).await;
-                if matches!(result, SettingsStatus::DownloadsCleared(_)) {
-                    let next = (*data_version.peek()).wrapping_add(1);
-                    data_version.set(next);
-                }
-                status.set(Some(result));
-            });
-        }
+    let export_context = app.clone();
+    let on_export = move |_: ()| {
+        let context = export_context.clone();
+        spawn_future(async move {
+            let status = export_local_data(&context.api).await;
+            context.toasts.push(status.toast());
+        });
     };
 
-    let on_reset = {
-        let api = app.api.clone();
-        move |_| {
-            if !confirm_clear(&t("settings.resetConfirm")) {
-                return;
-            }
+    let calendar_context = app.clone();
+    let on_export_calendar = move |_: ()| {
+        let context = calendar_context.clone();
+        spawn_future(async move {
+            let status = export_calendar(&context.api).await;
+            context.toasts.push(status.toast());
+        });
+    };
 
-            let api = api.clone();
-            spawn_future(async move {
-                match api.reset_onboarding().await {
-                    Ok(_) => {
-                        #[cfg(target_arch = "wasm32")]
-                        {
-                            // Let the backend finish clearing the profile before
-                            // the reload reads the session again.
-                            gloo_timers::future::TimeoutFuture::new(500).await;
-                            if let Some(window) = web_sys::window() {
-                                let _ = window.location().reload();
-                            }
+    let clear_context = app.clone();
+    let on_clear = move |_: ()| {
+        let context = clear_context.clone();
+        spawn_future(async move {
+            let status = clear_local_data(&context.api).await;
+            if matches!(status, SettingsStatus::Cleared(_)) {
+                context.data_changed();
+            }
+            context.toasts.push(status.toast());
+        });
+    };
+
+    let downloads_context = app.clone();
+    let on_clear_downloads = move |_: ()| {
+        let context = downloads_context.clone();
+        spawn_future(async move {
+            let status = clear_downloaded_files(&context.api).await;
+            if matches!(status, SettingsStatus::DownloadsCleared(_)) {
+                context.data_changed();
+            }
+            context.toasts.push(status.toast());
+        });
+    };
+
+    let reset_context = app.clone();
+    let on_reset = move |_: ()| {
+        let context = reset_context.clone();
+        spawn_future(async move {
+            match context.api.reset_onboarding().await {
+                Ok(_) => {
+                    #[cfg(target_arch = "wasm32")]
+                    {
+                        // Let the backend finish clearing the profile before
+                        // the reload reads the session again.
+                        gloo_timers::future::TimeoutFuture::new(500).await;
+                        if let Some(window) = web_sys::window() {
+                            let _ = window.location().reload();
                         }
                     }
-                    Err(_) => status.set(Some(SettingsStatus::ResetFailed)),
                 }
-            });
-        }
-    };
-
-    let on_open_folder = {
-        let api = app.api.clone();
-        let toasts = app.toasts.clone();
-        move |_| {
-            let api = api.clone();
-            let toasts = toasts.clone();
-            spawn_future(async move {
-                open_downloads_folder(&api, &toasts).await;
-            });
-        }
+                Err(_) => context.toasts.push(SettingsStatus::ResetFailed.toast()),
+            }
+        });
     };
 
     let (run_rows, runs_error) = match runs.cloned() {
@@ -672,27 +726,22 @@ pub fn SettingsScreen() -> Element {
         None => (Vec::new(), None),
     };
 
-    let current = form();
-    let subtitle = current.as_ref().map(|_| t("settings.subtitle"));
-
-    let body = match (current, settings.cloned()) {
+    let body = match (form(), settings.cloned()) {
         (Some(form), _) => rsx! {
             SettingsView {
                 form,
-                status: status(),
                 runs: run_rows,
                 runs_error,
                 sources: source_rows,
                 sources_error,
                 on_change,
-                on_save,
+                on_pick_folder,
+                on_open_folder,
                 on_export,
                 on_export_calendar,
                 on_clear,
                 on_clear_downloads,
                 on_reset,
-                on_open_folder,
-                on_language,
             }
         },
         (None, Some(Err(error))) => {
@@ -702,21 +751,8 @@ pub fn SettingsScreen() -> Element {
     };
 
     rsx! {
-        Screen { title: t("settings.title"), subtitle,
+        Screen { title: t("settings.title"), subtitle: t("settings.subtitle"),
             {body}
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{SettingsStatus, remember_status, take_pending_status};
-
-    #[test]
-    fn a_pending_status_survives_exactly_one_remount() {
-        remember_status(&SettingsStatus::Saved);
-
-        assert_eq!(take_pending_status(), Some(SettingsStatus::Saved));
-        assert_eq!(take_pending_status(), None);
     }
 }

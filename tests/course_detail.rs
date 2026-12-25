@@ -9,9 +9,11 @@ use contracts::{
     GradeRow, GradeTotalDto, ScheduleRow, TopicDto,
 };
 use dioxus::prelude::*;
+use rust_app_ui::components::component_tree;
 use rust_app_ui::features::course_detail::{
-    CourseDetailView, component_tree, group_tasks, preview_file, previewable,
+    CourseDetailView, CourseTab, focus_tab, group_topics, missing_files,
 };
+use rust_app_ui::features::resources::DownloadState;
 use rust_app_ui::i18n::Language;
 use rust_app_ui::router::Route;
 
@@ -44,6 +46,7 @@ fn detail() -> CourseDetailDto {
             ActivityRow {
                 id: "a1".into(),
                 name: "Laboratorio 1".into(),
+                modtype: "quiz".into(),
                 status: Some("pendiente".into()),
                 due_at: Some(DUE_AT),
                 ..Default::default()
@@ -51,6 +54,7 @@ fn detail() -> CourseDetailDto {
             ActivityRow {
                 id: "a2".into(),
                 name: "Lectura".into(),
+                modtype: "quiz".into(),
                 status: None,
                 due_at: None,
                 acknowledged_at: Some("2026-03-01T12:00:00Z".into()),
@@ -106,138 +110,202 @@ fn empty_detail() -> CourseDetailDto {
 }
 
 #[component]
-fn DetailHarness(detail: CourseDetailDto, #[props(default)] focus: Option<String>) -> Element {
+fn DetailHarness(detail: CourseDetailDto, tab: CourseTab, focus: Option<String>) -> Element {
     rsx! {
-        CourseDetailView { detail, focus, on_open: |_| {}, on_detail: |_| {} }
+        CourseDetailView {
+            detail,
+            tab,
+            focus,
+            on_tab: |_| {},
+            on_open: |_| {},
+            on_open_file: |_| {},
+            on_download: |_| {},
+        }
     }
 }
 
-fn render(detail: CourseDetailDto, focus: Option<&str>) -> String {
-    let focus = focus.map(str::to_string);
+fn render(detail: CourseDetailDto, tab: CourseTab) -> String {
+    dioxus_ssr::render_element(rsx! {
+        DetailHarness { detail, tab, focus: None }
+    })
+}
+
+/// The tab the link opens, with its row marked.
+fn render_focused(detail: CourseDetailDto, focus: &str) -> String {
+    let tab = focus_tab(&detail, Some(focus));
 
     dioxus_ssr::render_element(rsx! {
-        DetailHarness { detail, focus }
+        DetailHarness { detail, tab, focus: Some(focus.to_string()) }
     })
 }
 
 #[test]
-fn sections_show_their_label_and_the_teacher_when_known() {
-    let html = common::with_locale(Language::En, || render(detail(), None));
+fn the_header_shows_the_code_the_section_and_the_teacher() {
+    let html = common::with_locale(Language::En, || render(detail(), CourseTab::Tasks));
 
-    assert!(html.contains("Sections"), "html was {html}");
-    assert!(html.contains("1 · Ana Perez"), "html was {html}");
-    assert!(html.contains(">No section<"), "html was {html}");
+    assert!(html.contains("IGR-001 · 1 · Ana Perez"), "html was {html}");
+    assert!(
+        html.contains("aria-label=\"You are in\""),
+        "html was {html}"
+    );
+}
+
+#[test]
+fn the_tabs_count_what_they_hold() {
+    let mut detail = detail();
+    detail.tasks.push(ActivityRow {
+        id: "p1".into(),
+        name: "Bienvenida".into(),
+        modtype: "page".into(),
+        ..Default::default()
+    });
+    let html = common::with_locale(Language::En, || render(detail, CourseTab::Tasks));
+
+    assert_eq!(html.matches("aria-pressed").count(), 5, "html was {html}");
+    assert!(html.contains(">Contents<"), "html was {html}");
+    assert!(
+        !html.contains("Bienvenida"),
+        "the material has its own tab: {html}"
+    );
 }
 
 #[test]
 fn tasks_show_the_name_new_badge_status_and_date() {
-    let html = common::with_locale(Language::En, || render(detail(), None));
+    let html = common::with_locale(Language::En, || render(detail(), CourseTab::Tasks));
 
-    assert!(html.contains("Tasks"), "html was {html}");
     assert!(html.contains("Laboratorio 1"), "html was {html}");
-    assert!(html.contains("New"), "html was {html}");
-    assert!(html.contains("Pending"), "html was {html}");
+    assert!(html.contains(">New<"), "html was {html}");
+    assert!(html.contains(">Pending<"), "html was {html}");
     assert!(html.contains("Nov 24, 12:00"), "html was {html}");
     assert!(html.contains("Lectura"), "html was {html}");
 }
 
 #[test]
-fn only_assignments_offer_the_detail_button() {
+fn what_is_not_an_assignment_opens_on_moodle() {
+    let row = |id: &str, modtype: &str| ActivityRow {
+        id: id.into(),
+        name: id.into(),
+        modtype: modtype.into(),
+        url: Some("https://example.test/mod".into()),
+        ..Default::default()
+    };
     let mut detail = detail();
-    detail.tasks = vec![
-        ActivityRow {
-            id: "assign:1".into(),
-            name: "Tarea".into(),
-            modtype: "assign".into(),
-            ..Default::default()
-        },
-        ActivityRow {
-            id: "quiz:2".into(),
-            name: "Cuestionario".into(),
-            modtype: "quiz".into(),
-            ..Default::default()
-        },
-        ActivityRow {
-            id: "forum:3".into(),
-            name: "Foro".into(),
-            modtype: "forum".into(),
-            ..Default::default()
-        },
-    ];
+    detail.tasks = vec![row("assign:1", "assign"), row("quiz:2", "quiz")];
 
-    let html = common::with_locale(Language::En, || render(detail, None));
+    let html = common::with_locale(Language::En, || render(detail, CourseTab::Tasks));
 
     assert_eq!(
-        html.matches(">View detail</button>").count(),
+        html.matches("title=\"Open in Moodle\"").count(),
         1,
-        "html was {html}"
-    );
-    assert!(
-        html.contains("aria-label=\"View detail: Tarea\""),
         "html was {html}"
     );
 }
 
 #[test]
 fn an_unknown_status_falls_back_to_no_data() {
-    let html = common::with_locale(Language::En, || render(detail(), None));
+    let html = common::with_locale(Language::En, || render(detail(), CourseTab::Tasks));
 
-    // The status and the missing due date both localize to the same note.
+    // The group of the status and the missing due date share the same note.
     assert_eq!(html.matches("No date").count(), 2, "html was {html}");
 }
 
 #[test]
-fn resources_have_an_open_action() {
-    let html = common::with_locale(Language::En, || render(detail(), None));
+fn a_file_offers_its_download_until_it_has_a_copy() {
+    let mut detail = detail();
+    detail.resources.push(FileRow {
+        id: "f2".into(),
+        name: "Datos.zip".into(),
+        size: Some(1024),
+        local_path: Some("C:/x/datos.zip".into()),
+        ..Default::default()
+    });
+    let html = common::with_locale(Language::En, || render(detail, CourseTab::Resources));
 
-    assert!(html.contains("Resources"), "html was {html}");
     assert!(html.contains("Guia.pdf"), "html was {html}");
-    assert_eq!(html.matches(">Open<").count(), 1, "html was {html}");
+    assert!(html.contains("2 files · "), "html was {html}");
+    assert_eq!(html.matches(">Download<").count(), 1, "html was {html}");
+    assert_eq!(html.matches(">Open file<").count(), 1, "html was {html}");
+    assert_eq!(html.matches(">Download all<").count(), 1, "html was {html}");
+}
+
+#[test]
+fn download_all_skips_what_is_stored_or_on_its_way() {
+    let file = |id: &str, local: Option<&str>| FileRow {
+        id: id.into(),
+        local_path: local.map(str::to_string),
+        ..Default::default()
+    };
+    let files = [
+        file("stored", Some("C:/x/a.pdf")),
+        file("queued", None),
+        file("failed", None),
+        file("new", None),
+    ];
+    let states = [
+        ("queued".to_string(), DownloadState::Queued),
+        ("failed".to_string(), DownloadState::Failed),
+    ];
+
+    assert_eq!(missing_files(&files, &states), ["failed", "new"]);
 }
 
 #[test]
 fn grades_show_the_source_and_the_formatted_value() {
-    let html = common::with_locale(Language::En, || render(detail(), None));
+    let html = common::with_locale(Language::En, || render(detail(), CourseTab::Grades));
 
     assert!(html.contains("Grades"), "html was {html}");
     assert!(html.contains("Control 1"), "html was {html}");
     assert!(html.contains("banner"), "html was {html}");
-    assert!(html.contains("uppercase"), "html was {html}");
+    assert!(html.contains("capitalize"), "html was {html}");
     assert!(html.contains("6.5"), "html was {html}");
 }
 
 #[test]
-fn schedule_rows_fall_back_on_the_title_and_the_room() {
-    let html = common::with_locale(Language::En, || render(detail(), None));
+fn a_class_shows_its_day_its_hours_and_its_room() {
+    let mut detail = detail();
+    detail.schedule[0].day_of_week = Some(2);
+    let html = common::with_locale(Language::En, || render(detail, CourseTab::Schedule));
 
-    assert!(html.contains("Schedule"), "html was {html}");
-    assert!(
-        html.contains("Catedra · 08:30 - 09:50 · B-12"),
-        "html was {html}"
-    );
-    assert!(
-        html.contains("Class · 10:00 - 11:20 · No room"),
-        "html was {html}"
-    );
+    assert!(html.contains(">Tuesday<"), "html was {html}");
+    assert!(html.contains("08:30 – 09:50"), "html was {html}");
+    assert!(html.contains("B-12"), "html was {html}");
+    assert!(html.contains(">Class<"), "html was {html}");
+    assert!(html.contains("No room"), "html was {html}");
 }
 
 #[test]
-fn empty_lists_use_their_notes() {
-    let html = common::with_locale(Language::En, || render(empty_detail(), None));
-
-    for note in [
-        "No tasks recorded.",
-        "No resources.",
-        "No grades published.",
-        "No schedule blocks.",
+fn empty_tabs_use_their_notes() {
+    for (tab, note) in [
+        (CourseTab::Tasks, "No tasks recorded."),
+        (CourseTab::Contents, "No contents in the virtual classroom."),
+        (CourseTab::Resources, "No resources."),
+        (CourseTab::Grades, "No grades published."),
+        (CourseTab::Schedule, "No schedule blocks."),
     ] {
+        let html = common::with_locale(Language::En, || render(empty_detail(), tab));
         assert!(html.contains(note), "{note} missing in {html}");
     }
 }
 
 #[test]
+fn a_link_opens_the_tab_that_holds_its_row() {
+    let mut detail = detail();
+    detail.tasks.push(ActivityRow {
+        id: "p1".into(),
+        modtype: "page".into(),
+        ..Default::default()
+    });
+
+    assert_eq!(focus_tab(&detail, None), CourseTab::Tasks);
+    assert_eq!(focus_tab(&detail, Some("a1")), CourseTab::Tasks);
+    assert_eq!(focus_tab(&detail, Some("p1")), CourseTab::Contents);
+    assert_eq!(focus_tab(&detail, Some("f1")), CourseTab::Resources);
+    assert_eq!(focus_tab(&detail, Some("gone")), CourseTab::Tasks);
+}
+
+#[test]
 fn a_focused_task_and_resource_are_marked_current() {
-    let task = common::with_locale(Language::En, || render(detail(), Some("a1")));
+    let task = common::with_locale(Language::En, || render_focused(detail(), "a1"));
     assert!(task.contains("id=\"focus-a1\""), "html was {task}");
     assert!(task.contains("aria-current=\"true\""), "html was {task}");
     assert_eq!(
@@ -245,9 +313,9 @@ fn a_focused_task_and_resource_are_marked_current() {
         1,
         "html was {task}"
     );
-    assert!(task.contains("bg-primary/5"), "html was {task}");
+    assert!(task.contains("bg-link/10"), "html was {task}");
 
-    let resource = common::with_locale(Language::En, || render(detail(), Some("f1")));
+    let resource = common::with_locale(Language::En, || render_focused(detail(), "f1"));
     assert!(resource.contains("id=\"focus-f1\""), "html was {resource}");
     assert_eq!(
         resource.matches("aria-current=\"true\"").count(),
@@ -257,11 +325,10 @@ fn a_focused_task_and_resource_are_marked_current() {
 }
 
 #[test]
-fn the_fallbacks_and_the_grade_follow_the_locale() {
-    let html = common::with_locale(Language::Es, || render(detail(), None));
+fn the_tabs_and_the_grade_follow_the_locale() {
+    let html = common::with_locale(Language::Es, || render(detail(), CourseTab::Grades));
 
-    assert!(html.contains("Secciones"), "html was {html}");
-    assert!(html.contains(">Sin sección<"), "html was {html}");
+    assert!(html.contains(">Contenidos<"), "html was {html}");
     assert!(html.contains("Notas"), "html was {html}");
     assert!(html.contains("6,5"), "html was {html}");
     assert!(!html.contains("6.5"), "html was {html}");
@@ -298,7 +365,7 @@ fn task_in(section: Option<&str>, id: &str, name: &str) -> ActivityRow {
 }
 
 #[test]
-fn groups_tasks_by_topic_and_keeps_the_orphan_last() {
+fn groups_contents_by_topic_and_keeps_the_orphan_last() {
     let topics = vec![
         topic("t1", "Unidad 1"),
         topic("t2", "Unidad 2"),
@@ -312,14 +379,14 @@ fn groups_tasks_by_topic_and_keeps_the_orphan_last() {
         task_in(Some("t2"), "e", "Dos bis"),
     ];
 
-    let groups = group_tasks(&topics, tasks);
+    let groups = group_topics(&topics, tasks);
 
     let shape: Vec<(Option<&str>, Vec<&str>)> = groups
         .iter()
         .map(|g| {
             (
                 g.id.as_deref(),
-                g.tasks.iter().map(|t| t.name.as_str()).collect(),
+                g.items.iter().map(|t| t.name.as_str()).collect(),
             )
         })
         .collect();
@@ -334,140 +401,38 @@ fn groups_tasks_by_topic_and_keeps_the_orphan_last() {
 }
 
 #[test]
-fn tasks_render_under_their_topic_heading() {
+fn contents_render_under_their_topic() {
     let mut detail = detail();
     detail.topics = vec![topic("t1", "Unidad 1")];
-    detail.tasks[0].section_id = Some("t1".into());
-    let html = common::with_locale(Language::En, || render(detail, None));
-
-    assert!(
-        html.contains("aria-labelledby=\"topic-t1\""),
-        "html was {html}"
-    );
-    assert!(html.contains("Unidad 1"), "html was {html}");
-    assert!(html.contains("Other tasks"), "html was {html}");
-}
-
-#[test]
-fn only_pdf_and_images_offer_a_preview() {
-    assert!(previewable(Some("application/pdf")));
-    assert!(previewable(Some("image/png")));
-    assert!(previewable(Some("image/jpeg")));
-    assert!(!previewable(Some("application/zip")));
-    assert!(!previewable(Some("text/html")));
-    assert!(!previewable(None));
-}
-
-fn pdf(local_path: Option<&str>) -> FileRow {
-    FileRow {
-        id: "f1".into(),
-        name: "Guia.pdf".into(),
-        url: "https://example.test/guia.pdf".into(),
-        mimetype: Some("application/pdf".into()),
-        local_path: local_path.map(str::to_string),
-        ..Default::default()
-    }
-}
-
-#[tokio::test]
-async fn a_downloaded_file_previews_from_disk() {
-    let fake = common::FakeTransport::ok(serde_json::Value::Null);
-    let api = rust_app_ui::api::Api::new(std::rc::Rc::new(fake.clone()));
-    let toasts = common::FakeToasts::default();
-
-    assert!(preview_file(&api, &toasts, &pdf(Some("C:/x/guia.pdf"))).await);
-
-    assert_eq!(fake.last_command(), "open_downloaded");
-    assert_eq!(fake.last_args(), serde_json::json!({ "fileId": "f1" }));
-    assert!(toasts.items().is_empty());
-}
-
-#[tokio::test]
-async fn a_remote_file_previews_in_the_app_viewer() {
-    let fake = common::FakeTransport::ok(serde_json::Value::Null);
-    let api = rust_app_ui::api::Api::new(std::rc::Rc::new(fake.clone()));
-    let toasts = common::FakeToasts::default();
-
-    assert!(preview_file(&api, &toasts, &pdf(None)).await);
-
-    assert_eq!(fake.last_command(), "open_in_app");
-}
-
-#[tokio::test]
-async fn a_local_copy_deleted_by_hand_warns_and_falls_back_to_the_url() {
-    let fake =
-        common::FakeTransport::err(serde_json::json!({ "kind": "not_found", "message": "gone" }));
-    let api = rust_app_ui::api::Api::new(std::rc::Rc::new(fake.clone()));
-    let toasts = common::FakeToasts::default();
-
-    assert!(!preview_file(&api, &toasts, &pdf(Some("C:/x/guia.pdf"))).await);
-
-    let commands: Vec<String> = fake
-        .calls()
-        .into_iter()
-        .map(|(command, _)| command)
-        .collect();
-    assert_eq!(commands, ["open_downloaded", "open_in_app"]);
-    assert_eq!(
-        toasts.items()[0].title,
-        rust_app_ui::i18n::t("errors.not_found")
-    );
-}
-
-#[test]
-fn a_pdf_row_offers_a_preview_and_a_zip_does_not() {
-    let mut detail = detail();
-    detail.resources = vec![
-        pdf(None),
-        FileRow {
-            id: "f2".into(),
-            name: "Datos.zip".into(),
-            url: "https://example.test/datos.zip".into(),
-            mimetype: Some("application/zip".into()),
-            ..Default::default()
-        },
-    ];
-    let html = common::with_locale(Language::En, || render(detail, None));
-
-    assert_eq!(html.matches(">Preview<").count(), 1, "html was {html}");
-    assert!(
-        html.contains("aria-label=\"Preview Guia.pdf\""),
-        "html was {html}"
-    );
-}
-
-#[test]
-fn each_task_shows_its_type_badge() {
-    let mut detail = detail();
     detail.tasks = vec![
-        ActivityRow {
-            id: "q1".into(),
-            name: "Control".into(),
-            modtype: "quiz".into(),
-            ..Default::default()
-        },
-        ActivityRow {
-            id: "a1".into(),
-            name: "Informe".into(),
-            modtype: "assign".into(),
-            ..Default::default()
-        },
-        ActivityRow {
-            id: "w1".into(),
-            name: "Taller".into(),
-            modtype: "workshop".into(),
-            ..Default::default()
-        },
+        task_in(Some("t1"), "p1", "Lectura"),
+        task_in(None, "p2", "Foro"),
     ];
+    let html = common::with_locale(Language::En, || render(detail, CourseTab::Contents));
 
-    let english = common::with_locale(Language::En, || render(detail.clone(), None));
-    for badge in [">Quiz<", ">Assignment<", ">Activity<"] {
-        assert!(english.contains(badge), "missing {badge}: {english}");
+    assert!(html.contains("Unidad 1"), "html was {html}");
+    assert!(html.contains("Other contents"), "html was {html}");
+}
+
+#[test]
+fn each_activity_says_what_it_is() {
+    let row = |id: &str, modtype: &str| ActivityRow {
+        id: id.into(),
+        name: id.into(),
+        modtype: modtype.into(),
+        ..Default::default()
+    };
+    let mut detail = detail();
+    detail.tasks = vec![row("q1", "quiz"), row("a1", "assign")];
+    let tasks = common::with_locale(Language::Es, || render(detail.clone(), CourseTab::Tasks));
+    for kind in [">Cuestionario<", ">Tarea<"] {
+        assert!(tasks.contains(kind), "missing {kind}: {tasks}");
     }
 
-    let spanish = common::with_locale(Language::Es, || render(detail, None));
-    for badge in [">Cuestionario<", ">Tarea<"] {
-        assert!(spanish.contains(badge), "missing {badge}: {spanish}");
+    detail.tasks = vec![row("w1", "workshop"), row("u1", "url"), row("f1", "forum")];
+    let contents = common::with_locale(Language::En, || render(detail, CourseTab::Contents));
+    for kind in [">Activity<", ">Link<", ">Forum<"] {
+        assert!(contents.contains(kind), "missing {kind}: {contents}");
     }
 }
 
@@ -550,7 +515,7 @@ fn graded_detail() -> CourseDetailDto {
 
 #[test]
 fn the_table_shows_banner_values_as_sent() {
-    let html = common::with_locale(Language::Es, || render(graded_detail(), None));
+    let html = common::with_locale(Language::Es, || render(graded_detail(), CourseTab::Grades));
 
     for text in [
         "Nota de Presentación",
@@ -559,7 +524,6 @@ fn the_table_shows_banner_values_as_sent() {
         "1,24 / 20",
         "6,2",
         "AP",
-        "Final",
         "Debe aprobar",
     ] {
         assert!(html.contains(text), "missing {text}: {html}");
@@ -569,19 +533,10 @@ fn the_table_shows_banner_values_as_sent() {
 
 #[test]
 fn a_zero_score_shows_zero_and_an_ungraded_row_shows_a_dash() {
-    let html = common::with_locale(Language::En, || render(graded_detail(), None));
+    let html = common::with_locale(Language::En, || render(graded_detail(), CourseTab::Grades));
 
     assert!(html.contains("0 / 20"), "html was {html}");
     assert!(html.contains("—"), "html was {html}");
-}
-
-#[test]
-fn no_components_shows_the_empty_state() {
-    let html = common::with_locale(Language::En, || render(detail(), None));
-    assert!(
-        html.contains("Banner has not published grade components"),
-        "html was {html}"
-    );
 }
 
 fn total(source: &str, value: f64) -> GradeTotalDto {
@@ -598,7 +553,7 @@ fn the_detail_shows_banner_and_moodle_totals_apart() {
     let mut detail = detail();
     detail.totals = vec![total("banner", 6.5), total("moodle", 5.5)];
 
-    let html = common::with_locale(Language::En, || render(detail, None));
+    let html = common::with_locale(Language::En, || render(detail, CourseTab::Grades));
 
     assert!(html.contains("Official grade"), "html was {html}");
     assert!(html.contains("Moodle total"), "html was {html}");
@@ -608,8 +563,23 @@ fn the_detail_shows_banner_and_moodle_totals_apart() {
 }
 
 #[test]
+fn an_unpublished_grade_adds_no_row() {
+    let mut detail = detail();
+    detail.grades[0].grade = None;
+    detail.totals = vec![GradeTotalDto {
+        total: None,
+        ..total("banner", 0.0)
+    }];
+
+    let html = common::with_locale(Language::En, || render(detail, CourseTab::Grades));
+
+    assert!(!html.contains("Control 1"), "html was {html}");
+    assert_eq!(html.matches("Not published").count(), 1, "html was {html}");
+}
+
+#[test]
 fn no_totals_renders_no_summary() {
-    let html = common::with_locale(Language::En, || render(detail(), None));
+    let html = common::with_locale(Language::En, || render(detail(), CourseTab::Grades));
 
     assert!(!html.contains("Official grade"), "html was {html}");
     assert!(!html.contains("Moodle total"), "html was {html}");

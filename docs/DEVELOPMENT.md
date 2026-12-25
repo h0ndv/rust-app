@@ -38,8 +38,8 @@ Stop `tauri dev` before running `cargo test`: both write to the same target dire
 | `dx build --release`                                           | Optimised WebAssembly bundle                 |
 | `dx bundle --release`                                          | Bundle copied to `dist/public`               |
 | `cargo tauri build`                                            | Installers under `target/release/bundle`     |
-| `cargo test -p rust-app-ui`                                   | 349 interface tests                          |
-| `cd src-tauri; cargo test`                                    | 373 backend tests                            |
+| `cargo test -p rust-app-ui`                                   | 379 interface tests                          |
+| `cd src-tauri; cargo test`                                    | 377 backend tests                            |
 | `cargo test -p rust-app-contracts`                            | 11 wire-format tests                         |
 | `cargo test -p rust-app-ui --test e2e -- --ignored`           | Windows WebDriver smoke (needs tooling)      |
 | `wasm-pack test --headless --chrome --test wasm_smoke --features web` | Browser smoke for the Dioxus runtime |
@@ -72,6 +72,8 @@ All green. A failing test you did not cause still gets reported by name.
   sorter. `assets/app.css` is generated, minified and **committed**, because
   `Dioxus.toml` embeds `assets/` as the asset directory. Regenerate it with the command
   above whenever a class changes, and never edit it by hand.
+- Colours are CSS variables in `assets/tailwind.css` (`:root` and `.dark`). Components use
+  only their names, so a new theme is one more set of values.
 - `assets/tailwind.css` is the source: the theme tokens, the fonts, the vendored
   `tw-animate.css` and `shadcn-tailwind.css`, and the `@source "../src/**/*.rs"` line
   that tells Tailwind where the class names are.
@@ -87,7 +89,7 @@ All green. A failing test you did not cause still gets reported by name.
   `TauriTransport` only compiles for `wasm32`.
 - `crates/contracts/tests/wire.rs` pins the JSON shape shared by both sides.
 
-Current totals: 349 interface tests, 373 backend tests and 11 contract tests.
+Current totals: 379 interface tests, 377 backend tests and 11 contract tests.
 
 Fixtures are real pages from the account, so they are committed **scrubbed**:
 `src-tauri/tests/fixtures_privacy.rs` fails when a capture keeps a `sesskey`, an internal
@@ -159,7 +161,7 @@ reason.
 
 **Working:** desktop shell, SQLite schema, HTTP client with rate limiting, the three
 source adapters, course linking, the sync orchestrator, the commands the UI consumes,
-the onboarding with per-source connection, cached startup with a reconnect banner,
+the onboarding with per-source connection, cached startup with a reconnect chip,
 Novedades with acknowledgment and all task statuses, the ten data screens in Dioxus, the
 English/Spanish interface and the persisted settings.
 
@@ -191,7 +193,7 @@ post); when no news forum exists it is used as the announcement channel. Each di
 becomes an announcement with its title, link and date, read from `data-timestamp` because
 Moodle sends `datetime=""`.
 
-**Interface:** the screens share `Button`, `TextInput`, `Select`, `Checkbox` and `SkipLink`
+**Interface:** the screens share `Screen`, `Section`, `RowLink`, `CARD_LIST`, `TabBar`, `Button`, `TextInput`, `Select`, `Checkbox` and `SkipLink`
 from `components/primitives.rs`, so focus rings and states come from one place. A skip link
 leads to `#main-content`, a screen change moves the focus there, the grades tables carry a
 name and scoped headers, and the filter groups are labelled.
@@ -216,15 +218,15 @@ do not mark one as passed from a machine that already has the app profile.
 
 ### 11.1 Automated layer
 
-Checked on 2026-12-04 on the development machine; the smoke rows keep their
+Checked on 2026-12-24 on the development machine; the smoke rows keep their
 2026-11-25 result because the smoke harness itself did not change. The same checks run
 on `windows-latest` via `scripts/ci.ps1`; run the script locally before pushing:
 
 | Check                    | Command                                                                  | Result                    |
 | ------------------------ | ------------------------------------------------------------------------ | ------------------------- |
 | Formatting               | `cargo fmt --all --check`                                                | pass                      |
-| Interface                | `cargo test -p rust-app-ui`                                              | 349 passed, 1 ignored     |
-| Backend                  | `cargo test -p rust-app`                                                 | 373 passed                |
+| Interface                | `cargo test -p rust-app-ui`                                              | 379 passed, 1 ignored     |
+| Backend                  | `cargo test -p rust-app`                                                 | 377 passed                |
 | Contracts                | `cargo test -p rust-app-contracts`                                       | 11 passed                 |
 | Lints                    | `cargo clippy --workspace --all-targets`                                 | pass, no warnings         |
 | Wasm build               | `cargo check -p rust-app-ui --target wasm32-unknown-unknown --features web` | pass                   |
@@ -278,8 +280,8 @@ build. It is the release gate for the only upstream write; the automated-only ro
 | -- | --------------------------- | --------------------------------------------------------------------------------------------------------------- | ------ |
 | 1  | Install the MSI             | `target/release/bundle/msi/rust-app_0.1.0_x64_en-US.msi` installs, adds a Start menu entry and uninstall entry, and launches. Repeat with `nsis/rust-app_0.1.0_x64-setup.exe` if that build is shipped. | [ ] |
 | 2  | Real onboarding             | All three sources (Moodle, Ellucian, Banner) connect with the real account. Password and MFA are typed only in the Microsoft window. | [ ] |
-| 3  | First sync                  | The sync finishes without a frozen window, reports requests and per-source counts, and the badge turns into "Up to date". | [ ] |
-| 4  | Cached restart              | Close the app, disconnect the network, reopen it: cached data is visible and the session banner announces the missing session. | [ ] |
+| 3  | First sync                  | The sync finishes without a frozen window, reports requests and per-source counts, and the chip under the sheet shows the time of the update. | [ ] |
+| 4  | Cached restart              | Close the app, disconnect the network, reopen it: cached data is visible and the session chip announces the missing session. | [ ] |
 | 5  | Ten screens                 | Home, Courses, Course detail, Tasks, Resources, Grades, Schedule, News, Search and Settings each open without a panic and show data or a localized empty note. | [ ] |
 | 6  | English and Spanish         | Switching in Settings updates the sidebar, all screens, dates, numbers and grades without a reload, and survives a restart. | [ ] |
 | 7  | Light, dark and system      | All three themes are readable; `system` follows the Windows app theme when it changes. | [ ] |
@@ -290,8 +292,8 @@ build. It is the release gate for the only upstream write; the automated-only ro
 | 12 | Export                      | Export writes `<downloads_dir>\rust-app-export-<timestamp>.json` and the file is valid JSON with the expected collections. | [ ] |
 | 13 | Clear downloads             | Confirming removes the downloaded files from disk, keeps the local catalogue and reports the count. | [ ] |
 | 14 | Dead keys `áéíóúñ`          | Typing with a dead-key keyboard in Search and Settings produces the accented characters, with no dropped tilde or doubled key. | [ ] |
-| 15 | Tab order and focus         | Tab walks sidebar, header, content and the Settings form in visual order, the focus ring is visible, there is no trap, and Enter/Space activate the focused control. | [ ] |
+| 15 | Tab order and focus         | Tab walks sidebar, content, status chips and the Settings form in visual order, the focus ring is visible, there is no trap, and Enter/Space activate the focused control. | [ ] |
 | 16 | DPI 125% and 150%           | Text is not clipped, the sidebar keeps full height, there is no horizontal scroll and dialogs stay on screen at both settings. | [ ] |
-| 17 | Session-expiry banner       | With an expired source the banner names Moodle, Ellucian or Banner, "Reconnect" reopens the login, and cached data stays usable. | [ ] |
+| 17 | Session-expiry chip         | With an expired source the chip names Moodle, Ellucian or Banner, "Reconnect" reopens the login, and cached data stays usable. | [ ] |
 | 18 | Submission write path       | All manual rows in [SUBMISSION.md](SUBMISSION.md) pass with evidence on a clean build; automated-only rows cite `submission_flow.rs`. | [ ] |
 

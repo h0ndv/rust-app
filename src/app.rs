@@ -9,7 +9,7 @@ use crate::features::onboarding::Onboarding;
 use crate::i18n::{Language, resolve_language};
 use crate::router::Route;
 use crate::state::{AppContext, SyncView, spawn_future};
-use crate::theme::init_theme;
+use crate::theme::{ThemePreference, init_theme, normalize_theme};
 #[cfg(target_arch = "wasm32")]
 use crate::transport::TauriTransport;
 use crate::transport::Transport;
@@ -45,6 +45,7 @@ pub fn App() -> Element {
     let session = use_signal(|| None::<SessionState>);
     let data_version = use_signal(|| 0u64);
     let language = use_signal(|| Language::En);
+    let theme = use_signal(ThemePreference::default);
 
     let context = AppContext {
         api: api.clone(),
@@ -53,6 +54,7 @@ pub fn App() -> Element {
         data_version,
         toasts: toasts.clone(),
         language,
+        theme,
     };
     use_context_provider(|| context.clone());
 
@@ -96,10 +98,11 @@ fn start(
     mut recovery: Signal<Option<RecoveryNoticeDto>>,
     mut has_data: Signal<Option<bool>>,
 ) {
-    let settings_app = app.clone();
+    let mut settings_app = app.clone();
     spawn_future(async move {
         let settings = settings_app.api.get_settings().await.unwrap_or_default();
         settings_app.set_language(resolve_language(&settings.language));
+        settings_app.theme.set(normalize_theme(&settings.theme));
         init_theme(&settings.theme, &settings_app.api);
     });
 

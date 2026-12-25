@@ -4,7 +4,7 @@ mod common;
 
 use contracts::{CourseGroupDto, CourseSectionDto};
 use dioxus::prelude::*;
-use rust_app_ui::features::courses::{CoursesGrid, course_route};
+use rust_app_ui::features::courses::{CoursesView, course_line, course_route};
 use rust_app_ui::i18n::Language;
 use rust_app_ui::router::Route;
 
@@ -49,7 +49,7 @@ fn group() -> CourseGroupDto {
 
 fn render(groups: Vec<CourseGroupDto>) -> String {
     dioxus_ssr::render_element(rsx! {
-        CoursesGrid { groups }
+        CoursesView { groups }
     })
 }
 
@@ -73,23 +73,41 @@ fn an_empty_grid_shows_the_empty_note() {
 }
 
 #[test]
-fn cards_show_the_code_name_and_each_section() {
+fn a_row_shows_the_name_the_code_the_sections_and_the_teacher() {
     let html = common::with_locale(Language::En, || render(vec![group()]));
 
-    assert!(html.contains("IGR-001"), "html was {html}");
     assert!(html.contains("Mineria de Datos"), "html was {html}");
-    assert!(html.contains("Ana Perez"), "html was {html}");
-    assert!(html.contains(">1<"), "html was {html}");
-    assert!(html.contains(">Section<"), "html was {html}");
+    assert!(html.contains("IGR-001 · 1 · Ana Perez"), "html was {html}");
 }
 
 #[test]
-fn a_section_shows_its_work_to_hand_in_and_the_next_date() {
-    let html = common::with_locale(Language::En, || render(vec![group()]));
+fn sections_of_one_course_share_a_row_without_repeating() {
+    let mut group = group();
+    group.sections[1].section = Some("A0C".into());
+    group.sections[1].teacher = Some("Ana Perez".into());
 
-    assert!(html.contains("3 to hand in"), "html was {html}");
-    assert!(html.contains("Next due Nov 24, 12:00"), "html was {html}");
-    assert!(!html.contains("0 to hand in"), "html was {html}");
+    assert_eq!(course_line(&group), "IGR-001 · 1, A0C · Ana Perez");
+}
+
+#[test]
+fn a_row_adds_the_work_of_its_sections_and_shows_the_next_date() {
+    let mut group = group();
+    group.sections[1].pending_tasks = 2;
+    group.sections[1].next_due_at = Some(1_795_608_000);
+    let html = common::with_locale(Language::En, || render(vec![group]));
+
+    assert!(html.contains("5 to hand in"), "html was {html}");
+    assert!(html.contains("Next Nov 24, 12:00"), "html was {html}");
+}
+
+#[test]
+fn a_course_with_nothing_left_shows_no_count() {
+    let mut group = group();
+    group.sections.remove(0);
+    let html = common::with_locale(Language::En, || render(vec![group]));
+
+    assert!(!html.contains("to hand in"), "html was {html}");
+    assert!(!html.contains("Next"), "html was {html}");
 }
 
 #[test]
@@ -101,7 +119,7 @@ fn a_missing_teacher_is_not_replaced_by_another_name() {
         }])
     });
 
-    assert!(html.contains(">2<"), "html was {html}");
+    assert!(html.contains("IGR-001 · 2<"), "html was {html}");
     assert!(!html.contains("Mineria Virtual"), "html was {html}");
 }
 

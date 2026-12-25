@@ -40,7 +40,7 @@ fn empty() -> GradesDto {
 #[component]
 fn GradesHarness(grades: GradesDto) -> Element {
     rsx! {
-        GradesView { grades, on_open: |_| {} }
+        GradesView { grades }
     }
 }
 
@@ -62,23 +62,23 @@ fn shows_banner_grades_and_moodle_total_separately() {
     assert_eq!(
         html.matches(">Minería de Datos<").count(),
         2,
-        "once in the Banner card and once in the Moodle table: {html}"
+        "once in the Banner card and once in the Moodle list: {html}"
     );
 }
 
 #[test]
-fn the_tables_have_a_name_and_scoped_headers() {
-    let html = common::with_locale(Language::En, || render(fixture()));
+fn each_course_is_a_named_card_with_a_named_table() {
+    let html = common::with_locale(Language::En, || render(with_components()));
 
     assert!(
         html.contains("aria-label=\"Minería de Datos\""),
-        "each course is a named card: {html}"
-    );
-    assert!(
-        html.contains("aria-label=\"Moodle total\""),
         "html was {html}"
     );
-    assert_eq!(html.matches("scope=\"col\"").count(), 2, "html was {html}");
+    assert!(
+        html.contains("<table class=\"w-full\" aria-label=\"Grade components\""),
+        "html was {html}"
+    );
+    assert_eq!(html.matches("scope=\"col\"").count(), 3, "html was {html}");
 }
 
 #[test]
@@ -86,6 +86,37 @@ fn says_when_a_total_is_missing() {
     let html = common::with_locale(Language::En, || render(empty())).to_lowercase();
 
     assert_eq!(html.matches("not published").count(), 2, "html was {html}");
+}
+
+#[test]
+fn a_moodle_total_without_a_maximum_reads_as_points() {
+    let mut grades = fixture();
+    grades.moodle_totals[0].total = Some(464.0);
+    grades.moodle_totals[0].max_total = None;
+    let html = common::with_locale(Language::En, || render(grades));
+
+    assert!(html.contains("464 points"), "html was {html}");
+}
+
+#[test]
+fn unpublished_final_grades_are_said_once() {
+    let pending = "Final grade not published";
+    let mut grades = fixture();
+    grades.banner[0].grade = None;
+    let mut second = grades.banner[0].clone();
+    second.name = "Pentesting".into();
+    grades.banner.push(second);
+
+    let html = common::with_locale(Language::En, || render(grades.clone()));
+    assert!(
+        html.contains("Final grades not published yet"),
+        "html was {html}"
+    );
+    assert!(!html.contains(pending), "html was {html}");
+
+    grades.banner[1].grade = Some(6.0);
+    let html = common::with_locale(Language::En, || render(grades));
+    assert_eq!(html.matches(pending).count(), 1, "html was {html}");
 }
 
 #[test]
@@ -165,7 +196,7 @@ fn a_failing_grade_is_highlighted_and_a_passing_one_is_not() {
     let html = common::with_locale(Language::Es, || render(grades));
 
     assert_eq!(
-        html.matches("text-destructive").count(),
+        html.matches("text-error-foreground").count(),
         1,
         "html was {html}"
     );
@@ -187,16 +218,9 @@ fn each_course_summarizes_its_banner_components() {
         assert!(html.contains(text), "missing {text}: {html}");
     }
     assert!(
-        html.contains("Sin publicar"),
+        html.contains("Notas finales sin publicar"),
         "the official grade is still pending: {html}"
     );
-}
-
-#[test]
-fn a_course_with_components_links_to_its_detail() {
-    let html = common::with_locale(Language::En, || render(with_components()));
-
-    assert_eq!(html.matches(">View details<").count(), 1, "html was {html}");
 }
 
 #[test]
@@ -237,7 +261,7 @@ fn graded_children_show_under_their_parent() {
     );
     assert!(html.contains("4,2"), "html was {html}");
     assert_eq!(
-        html.matches("text-destructive").count(),
+        html.matches("text-error-foreground").count(),
         1,
         "1,0 is failing: {html}"
     );

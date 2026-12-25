@@ -117,7 +117,7 @@ pub fn ToastViewport(store: ToastStore) -> Element {
 
     rsx! {
         div {
-            class: "pointer-events-none fixed bottom-4 right-4 z-50 flex w-80 max-w-[calc(100%-2rem)] flex-col gap-2",
+            class: "pointer-events-none fixed right-5 bottom-14 z-50 flex w-80 max-w-[calc(100%-2rem)] flex-col gap-2",
             aria_live: "polite",
             for toast in toasts {
                 ToastCard { key: "{toast.id}", toast, store: store.clone() }
@@ -149,10 +149,10 @@ fn ToastCard(toast: Toast, store: ToastStore) -> Element {
     });
 
     let icon = match toast.kind {
-        ToastKind::Info => icons::circle("size-4 text-info"),
-        ToastKind::Success => icons::check("size-4 text-success"),
-        ToastKind::Warning => icons::circle("size-4 text-warning"),
-        ToastKind::Error => icons::x("size-4 text-destructive-foreground"),
+        ToastKind::Info => icons::circle("size-4 text-muted-foreground"),
+        ToastKind::Success => icons::check("size-4 text-success-foreground"),
+        ToastKind::Warning => icons::circle("size-4 text-warning-foreground"),
+        ToastKind::Error => icons::x("size-4 text-error-foreground"),
     };
 
     rsx! {
@@ -163,7 +163,7 @@ fn ToastCard(toast: Toast, store: ToastStore) -> Element {
             div { class: "flex min-w-0 flex-1 flex-col gap-0.5",
                 span { class: "font-medium", "{toast.title}" }
                 if let Some(description) = toast.description.clone() {
-                    span { class: "text-xs text-muted-foreground", "{description}" }
+                    span { class: "text-xs wrap-anywhere text-muted-foreground", "{description}" }
                 }
             }
             Button {

@@ -41,6 +41,7 @@ pub struct TaskContextRow {
     /// The description the sync stored. It is the offline fallback for the
     /// live page, so a detail keeps a body when Moodle cannot be read.
     pub description: String,
+    pub url: Option<String>,
     pub course_fullname: String,
     pub course_section: Option<String>,
     pub course_shortname: Option<String>,
@@ -50,7 +51,7 @@ pub struct TaskContextRow {
 }
 
 const TASK_CONTEXT_SQL: &str = "SELECT a.id, a.cmid, a.name AS title, a.modtype, a.due_at,
-        a.open_at, a.cutoff_at, a.status, a.submitted, a.graded, a.grade, a.description,
+        a.open_at, a.cutoff_at, a.status, a.submitted, a.graded, a.grade, a.description, a.url,
         c.fullname AS course_fullname, c.section AS course_section,
         c.shortname AS course_shortname, c.teacher AS course_teacher,
         g.id AS group_id, g.name AS group_name
@@ -252,7 +253,16 @@ pub fn detail_dto(
         grading: grading_dto(view),
         form,
         warnings: all_warnings,
+        url: context.url.clone(),
     }
+}
+
+/// The stored description is text with one line per paragraph.
+fn paragraphs(description: &str) -> String {
+    description
+        .lines()
+        .map(|line| format!("<p>{line}</p>"))
+        .collect()
 }
 
 /// The offline snapshot: the local activity row and nothing else. It is the
@@ -280,7 +290,7 @@ pub fn local_detail(context: &TaskContextRow, warnings: Vec<String>) -> TaskDeta
         open_at: context.open_at,
         due_at: context.due_at,
         cutoff_at: context.cutoff_at,
-        description_html: sanitize_html(&context.description),
+        description_html: sanitize_html(&paragraphs(&context.description)),
         attachments: Vec::new(),
         submission: SubmissionDto {
             state,
@@ -299,6 +309,7 @@ pub fn local_detail(context: &TaskContextRow, warnings: Vec<String>) -> TaskDeta
         }),
         form: None,
         warnings,
+        url: context.url.clone(),
     }
 }
 
